@@ -1,0 +1,46 @@
+BARRAS by teskadev - transcripcion en vivo de tus barras
+=========================================================
+
+Ultimo paso, en Ableton Live (una sola vez)
+-------------------------------------------
+1. Abri Ableton Live.
+2. Preferencias > Plug-Ins:
+   - Activa "Use VST3 Plug-In System Folders".
+   - Toca "Rescan".
+3. Arrastra BARRAS (Plug-Ins > VST3 > teskadev) al canal de la voz.
+   El canal tiene que estar armado y con el monitoreo en "In" o "Auto".
+4. La primera vez se abren los Ajustes: elegi un modelo de voz y toca
+   "Descargar" (una sola vez, hace falta internet):
+   - Rapido       148 MB  para PCs justas
+   - Equilibrado  488 MB  el recomendado
+   - Preciso      574 MB  mejor calidad, usa mas procesador
+
+En otros DAW (FL Studio, Reaper, Cubase, Studio One...) es igual: cargalo
+como efecto VST3 en la pista de la voz.
+
+Como se usa
+-----------
+- Rapea. Abajo ves en gris lo que esta escuchando; cuando haces una pausa,
+  la frase se escribe en la letra (aparece en verde y despues queda en blanco).
+- Arriba: "Escuchando" / "En pausa" (tocalo para pausar o seguir).
+- Edita el texto directo. Copiar, Guardar .txt, Limpiar (Ctrl+Z lo deshace),
+  A- / A+ para el tamano de letra.
+- La letra se guarda dentro del proyecto de Ableton.
+
+Ajustes (icono de la derecha)
+-----------------------------
+- Idioma: Espanol (con jerga de rap/trap argentino), English o Auto.
+- "Solo cuando el DAW esta grabando": asi no transcribe cuando reproducis
+  una toma vieja.
+- Vocabulario: nombres o palabras que usas seguido, separados por coma.
+  Ayuda a que las escriba bien.
+
+Notas
+-----
+- Todo corre en tu PC: tu voz no se sube a ningun lado.
+- Necesita un procesador con AVX2 (cualquier PC de 2015 en adelante).
+- Si tarda mucho en escribir, proba el modelo "Rapido".
+- Si Windows dice "Windows protegio su PC" al instalar: "Mas informacion" >
+  "Ejecutar de todas formas" (el instalador no esta firmado).
+- Los modelos se guardan en %APPDATA%\Barras\models. Al desinstalar te
+  pregunta si los queres borrar.

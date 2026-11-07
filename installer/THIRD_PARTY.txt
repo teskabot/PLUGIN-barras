@@ -1,0 +1,18 @@
+BARRAS usa estos componentes de terceros:
+
+JUCE (dentro del plugin)
+  https://juce.com
+  Licencia: AGPLv3 / licencia comercial de JUCE.
+
+whisper.cpp y ggml (dentro del plugin)
+  https://github.com/ggml-org/whisper.cpp
+  Licencia: MIT. Copyright (c) 2023-2026 The ggml authors.
+
+Modelos de voz Whisper (los descarga el plugin desde Hugging Face)
+  https://huggingface.co/ggerganov/whisper.cpp
+  Modelos originales de OpenAI: https://github.com/openai/whisper
+  Licencia: MIT.
+
+VST3 SDK (dentro del plugin)
+  https://github.com/steinbergmedia/vst3sdk
+  VST es una marca registrada de Steinberg Media Technologies GmbH.

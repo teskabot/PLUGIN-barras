@@ -1,0 +1,14 @@
+build/
+cmake-build-*/
+out/
+.vs/
+.vscode/
+.idea/
+*.user
+__pycache__/
+*.pyc
+*.wav
+*.flac
+*.mp3
+.DS_Store
+dist/
