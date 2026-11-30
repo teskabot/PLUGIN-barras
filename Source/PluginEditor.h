@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "BarrasLookAndFeel.h"
+#include "LyricsView.h"
 
 //==============================================================================
 // Big pill in the header: shows what the plugin is doing and toggles listening.
@@ -40,6 +41,17 @@ private:
     float levels[5] {};
     juce::String partial, hint;
     bool isActive = false;
+};
+
+// Drag it onto a MIDI track: one note per word, at the beat where it was rapped.
+class MidiDragButton : public juce::TextButton
+{
+public:
+    std::function<juce::File()> makeFile;   // empty File: nothing to drag
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+private:
+    bool dragging = false;
 };
 
 //==============================================================================
@@ -99,7 +111,10 @@ private:
     void setFontSize (float s);
     void showSettings (bool show);
     void updateStats();
-    void saveToFile();
+    void showExportMenu();
+    void saveAs (const juce::String& ext, std::function<bool (const juce::File&)> write);
+    void setView (bool bars);
+    void editLine (int line);
     void clearLyrics();
 
     BarrasProcessor& proc;
@@ -109,8 +124,11 @@ private:
     ListenButton listenBtn;
     SettingsIconButton settingsBtn;
     juce::TextEditor lyrics;
+    LyricsView barsView;
+    juce::TextButton viewText { "Texto" }, viewBars { "Barras" };
     LiveStrip live;
-    juce::TextButton copyBtn, saveBtn, clearBtn, fontDown { "A-" }, fontUp { "A+" };
+    juce::TextButton copyBtn, exportBtn, clearBtn, fontDown { "A-" }, fontUp { "A+" };
+    MidiDragButton midiBtn;
 
     juce::Viewport settingsView;
     SettingsContent settings;
@@ -118,7 +136,8 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String stats;
     bool statsDirty = true, fadePending = false;
-    double fadeAtMs = 0.0, copyResetMs = 0.0, clearArmedUntilMs = 0.0;
+    double fadeAtMs = 0.0, copyResetMs = 0.0, clearArmedUntilMs = 0.0, midiHintUntilMs = 0.0;
+    juce::String midiHint;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BarrasEditor)
 };

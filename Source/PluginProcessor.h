@@ -42,6 +42,8 @@ public:
     // Message thread API used by the editor.
     juce::String getLyrics() const;
     void setLyrics (const juce::String& text);
+    LyricsDoc getDoc() const;                       // copy: text + timing
+    int getDocVersion() const noexcept         { return docVersion.load(); }   // changes on every edit
     std::function<void (const juce::String& appended)> onTextAppended;   // set by the editor
 
     bool isListening() const noexcept          { return listening.load(); }
@@ -65,6 +67,7 @@ public:
     void setFontSize (float s)                 { fontSize = juce::jlimit (12.0f, 44.0f, s); }
 
     int editorWidth = 600, editorHeight = 720;
+    bool showBars = true;   // editor view: "Barras" (true) or "Texto"
 
     Transcriber transcriber;
     ModelManager models;
@@ -74,7 +77,8 @@ private:
     void appendLine (const Transcriber::Line& line);
 
     juce::CriticalSection lyricsLock;
-    juce::String lyrics;
+    LyricsDoc doc;
+    std::atomic<int> docVersion { 0 };
 
     std::atomic<bool> listening { true }, recOnly { false }, hostRecording { false };
     std::atomic<float> inputLevel { 0.0f };

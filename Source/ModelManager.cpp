@@ -10,8 +10,8 @@ const juce::Array<ModelManager::Model>& ModelManager::all()
 {
     static const juce::Array<Model> models {
         Model { "rapido",      tr ("Rápido"),  tr ("Liviano, ideal para PCs justas"),    "ggml-base.bin",                148 },
-        Model { "equilibrado", "Equilibrado",  tr ("Buena precisión, casi en vivo"),     "ggml-small.bin",               488 },
-        Model { "preciso",     "Preciso",      tr ("Máxima calidad, tarda un poco más"), "ggml-large-v3-turbo-q5_0.bin", 574 },
+        Model { "equilibrado", "Equilibrado",  tr ("Recomendado: buena precisión, en vivo"),     "ggml-small.bin",               488 },
+        Model { "preciso",     "Preciso",      tr ("Mejor texto, pero sin placa de video tarda varios segundos por frase"), "ggml-large-v3-turbo-q5_0.bin", 574 },
     };
     return models;
 }

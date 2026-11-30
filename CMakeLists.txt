@@ -74,6 +74,9 @@ target_sources(Barras PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Transcriber.cpp
+    Source/Lyrics.cpp
+    Source/Rhymes.cpp
+    Source/LyricsView.cpp
     Source/ModelManager.cpp
     Source/BarrasLookAndFeel.cpp)
 
@@ -101,10 +104,52 @@ target_link_libraries(Barras
 option(BARRAS_BUILD_TESTS "Build barras_harness" OFF)
 if(BARRAS_BUILD_TESTS)
     juce_add_console_app(barras_harness PRODUCT_NAME "barras_harness")
-    target_sources(barras_harness PRIVATE tests/harness.cpp Source/Transcriber.cpp)
+    target_sources(barras_harness PRIVATE tests/harness.cpp Source/Transcriber.cpp Source/Lyrics.cpp)
     target_include_directories(barras_harness PRIVATE Source)
     target_compile_options(barras_harness PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     target_compile_definitions(barras_harness PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(barras_harness PRIVATE whisper juce::juce_audio_formats juce::juce_gui_basics
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+    # Offscreen snapshots of the editor + exports (no DAW needed).
+    juce_add_console_app(barras_uisnap PRODUCT_NAME "barras_uisnap")
+    target_sources(barras_uisnap PRIVATE tests/ui_snapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp
+        Source/Transcriber.cpp Source/Lyrics.cpp Source/Rhymes.cpp Source/LyricsView.cpp Source/ModelManager.cpp
+        Source/BarrasLookAndFeel.cpp)
+    target_include_directories(barras_uisnap PRIVATE Source)
+    target_compile_options(barras_uisnap PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    target_compile_definitions(barras_uisnap PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="BARRAS" JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(barras_uisnap PRIVATE whisper juce::juce_audio_utils juce::juce_recommended_config_flags)
+
+    # Word-timestamp probe (tests/timing): accuracy of whisper's per-word onsets.
+    juce_add_console_app(barras_tsprobe PRODUCT_NAME "barras_tsprobe")
+    target_sources(barras_tsprobe PRIVATE tests/timing/tsprobe.cpp)
+    target_compile_options(barras_tsprobe PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    target_compile_definitions(barras_tsprobe PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(barras_tsprobe PRIVATE whisper juce::juce_audio_formats
+        juce::juce_recommended_config_flags)
+
+    # Speed bench of the final pass (threads, flash attention, DTW, encoder window).
+    juce_add_console_app(barras_bench PRODUCT_NAME "barras_bench")
+    target_sources(barras_bench PRIVATE tests/timing/bench.cpp)
+    target_compile_options(barras_bench PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    target_compile_definitions(barras_bench PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(barras_bench PRIVATE whisper juce::juce_audio_formats
+        juce::juce_recommended_config_flags)
+
+    # Spanish syllables / rhyme keys.
+    juce_add_console_app(barras_rhymetest PRODUCT_NAME "barras_rhymetest")
+    target_sources(barras_rhymetest PRIVATE tests/rhymes_test.cpp Source/Rhymes.cpp)
+    target_include_directories(barras_rhymetest PRIVATE Source)
+    target_compile_options(barras_rhymetest PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    target_compile_definitions(barras_rhymetest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(barras_rhymetest PRIVATE juce::juce_core juce::juce_recommended_config_flags)
+
+    # Encoder window size vs accuracy (scored by tests/timing/ctxscore.py).
+    juce_add_console_app(barras_ctxbench PRODUCT_NAME "barras_ctxbench")
+    target_sources(barras_ctxbench PRIVATE tests/timing/ctxbench.cpp)
+    target_compile_options(barras_ctxbench PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    target_compile_definitions(barras_ctxbench PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(barras_ctxbench PRIVATE whisper juce::juce_audio_formats
+        juce::juce_recommended_config_flags)
 endif()

@@ -19,6 +19,7 @@ namespace
     constexpr int minCutFrames = 8 * 50;          // ...at the quietest point after 8 s
     constexpr int noiseWindowFrames = 500;        // 10 s of history for the noise floor
     constexpr double partialEveryMs = 900.0;
+    constexpr double maxPartialCostMs = 1500.0;   // slower previews than this: no previews
     constexpr double inputTimeoutMs = 700.0;      // no audio arriving: close the phrase
 
     struct FileLoader
@@ -65,7 +66,7 @@ void Transcriber::prepare (double hostSampleRate)
 }
 
 //==============================================================================
-void Transcriber::pushAudio (const juce::AudioBuffer<float>& buffer, bool active) noexcept
+void Transcriber::pushAudio (const juce::AudioBuffer<float>& buffer, bool active, const HostTime& pos) noexcept
 {
     const int numCh = buffer.getNumChannels();
     const int num = buffer.getNumSamples();
@@ -75,6 +76,18 @@ void Transcriber::pushAudio (const juce::AudioBuffer<float>& buffer, bool active
     const float gain = 1.0f / (float) numCh;
     int start1, size1, start2, size2;
     fifo.prepareToWrite (num, start1, size1, start2, size2);   // drops the excess if full
+
+    {
+        // Where this block sits on the DAW timeline (dropped if the worker fell far behind).
+        int a1, n1, a2, n2;
+        anchorFifo.prepareToWrite (1, a1, n1, a2, n2);
+        if (n1 > 0)
+        {
+            anchorData[(size_t) a1] = { hostWritten, pos };
+            anchorFifo.finishedWrite (1);
+        }
+    }
+    hostWritten += size1 + size2;
 
     auto write = [&] (int dest, int srcOffset, int count)
     {
@@ -163,10 +176,15 @@ void Transcriber::run()
                 // Listening was paused / the DAW stopped sending audio: close what we have.
                 finalizeSegment ((int) frameEnergy.size() * frame, false);
             }
-            else if (now - lastPartialMs > partialEveryMs && (int) seg.size() > sr * 3 / 4)
+            else if (now - lastPartialMs > juce::jmax (partialEveryMs, 2.0 * lastPartialCostMs)
+                     && lastPartialCostMs < maxPartialCostMs && (int) seg.size() > sr * 3 / 4)
             {
+                // Previews must not delay the real transcription: on a slow PC / heavy model
+                // they get rarer, and stop altogether if one takes too long.
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
                 setPartial (transcribe (seg.data(), (int) seg.size(), true));
                 lastPartialMs = juce::Time::getMillisecondCounterHiRes();
+                lastPartialCostMs = lastPartialMs - t0;
                 continue;   // audio piled up meanwhile: drain it right away
             }
         }
@@ -205,8 +223,20 @@ bool Transcriber::reloadModelIfRequested()
         loader.eof = &FileLoader::eof;
         loader.close = &FileLoader::close;
 
+        // DTW word timestamps (tests/timing: token timestamps were off by 70-190 ms, DTW by
+        // ~30 ms after removing a constant per-model delay). DTW needs flash attention off.
+        const auto name = file.getFileName().toLowerCase();
         auto cparams = whisper_context_default_params();
         cparams.use_gpu = false;
+        cparams.flash_attn = false;
+        cparams.dtw_token_timestamps = true;
+        cparams.dtw_aheads_preset = name.contains ("turbo") ? WHISPER_AHEADS_LARGE_V3_TURBO
+                                  : name.contains ("small") ? WHISPER_AHEADS_SMALL
+                                  : name.contains ("base")  ? WHISPER_AHEADS_BASE
+                                  : name.contains ("medium") ? WHISPER_AHEADS_MEDIUM
+                                  : name.contains ("tiny")  ? WHISPER_AHEADS_TINY
+                                                            : WHISPER_AHEADS_LARGE_V3;
+        dtwOffset = name.contains ("turbo") ? 0.10 : 0.095;
         ctx = whisper_init_with_params (&loader, cparams);
     }
 
@@ -216,9 +246,18 @@ bool Transcriber::reloadModelIfRequested()
     }
 
     state = ctx != nullptr ? State::Ready : State::Error;
+    lastPartialCostMs = 0.0;
+    lastFinalSec = 0.0f;
 
-    // Start clean: drop audio that arrived while loading.
-    fifo.reset();
+    // Start clean: drop audio that arrived while loading (read and discard, so the sample
+    // count stays in step with the audio thread's).
+    const int stale = fifo.getNumReady();
+    fifo.finishedRead (stale);
+    hostRead += stale;
+    scratchIn.clear();
+    scratchHost = hostRead;
+    interpolator.reset();
+    map16.clear();
     seg.clear();
     frameEnergy.clear();
     frameFill = 0;
@@ -236,6 +275,7 @@ void Transcriber::drainFifo()
         preparedRate = rate;
         interpolator.reset();
         scratchIn.clear();
+        scratchHost = hostRead;
         const bool needFilter = rate > sr * 1.05;
         for (auto& f : antiAlias)
         {
@@ -246,6 +286,15 @@ void Transcriber::drainFifo()
             f.reset();
         }
     }
+
+    // DAW positions left by the audio thread (written before their samples,
+    // so they cover everything read below).
+    int a1, n1, a2, n2;
+    const int na = anchorFifo.getNumReady();
+    anchorFifo.prepareToRead (na, a1, n1, a2, n2);
+    for (int i = 0; i < n1; ++i) anchors.push_back (anchorData[(size_t) (a1 + i)]);
+    for (int i = 0; i < n2; ++i) anchors.push_back (anchorData[(size_t) (a2 + i)]);
+    anchorFifo.finishedRead (n1 + n2);
 
     for (;;)
     {
@@ -262,10 +311,12 @@ void Transcriber::drainFifo()
         std::copy_n (fifoData.data() + start1, size1, scratchIn.data() + base);
         std::copy_n (fifoData.data() + start2, size2, scratchIn.data() + base + (size_t) size1);
         fifo.finishedRead (size1 + size2);
+        hostRead += size1 + size2;
 
         if (ctx == nullptr)
         {
             scratchIn.clear();   // nothing to do with it yet
+            scratchHost = hostRead;
             continue;
         }
 
@@ -282,8 +333,51 @@ void Transcriber::drainFifo()
         const int used = interpolator.process (ratio, scratchIn.data(), scratchOut.data(), numOut);
         scratchIn.erase (scratchIn.begin(), scratchIn.begin() + juce::jmin (used, (int) scratchIn.size()));
 
+        // Output sample k of this batch came from input position scratchHost + k * ratio.
+        map16.push_back ({ out16, (double) scratchHost, ratio });
+        scratchHost += used;
+
         processVad (scratchOut.data(), numOut);
     }
+
+    // Forget what lies before the current phrase (keep one point before it).
+    const juce::int64 oldest16 = out16 - (juce::int64) seg.size() - sr;
+    while (map16.size() > 1 && map16[1].out16 <= oldest16)
+        map16.pop_front();
+    if (! map16.empty())
+    {
+        const double oldestHost = map16.front().host;
+        while (anchors.size() > 1 && (double) anchors[1].hostSample <= oldestHost)
+            anchors.pop_front();
+    }
+}
+
+HostTime Transcriber::timeAt16 (juce::int64 index16) const
+{
+    if (map16.empty() || anchors.empty())
+        return {};
+
+    // 16 kHz index -> host sample
+    auto m = std::upper_bound (map16.begin(), map16.end(), index16,
+                               [] (juce::int64 v, const MapPoint& p) { return v < p.out16; });
+    if (m != map16.begin())
+        --m;
+    const double host = m->host + (double) (index16 - m->out16) * m->ratio;
+
+    // host sample -> DAW position, from the last block that started before it
+    auto a = std::upper_bound (anchors.begin(), anchors.end(), host,
+                               [] (double v, const Anchor& p) { return v < (double) p.hostSample; });
+    if (a == anchors.begin())
+        return {};
+    --a;
+    HostTime t = a->time;
+    if (! t.valid())
+        return {};
+    const double dt = (host - (double) a->hostSample) / juce::jmax (1.0, preparedRate);
+    t.ppq += dt * t.bpm / 60.0;
+    if (t.sec >= 0.0)
+        t.sec += dt;
+    return t;
 }
 
 void Transcriber::processVad (const float* data, int num)
@@ -291,6 +385,7 @@ void Transcriber::processVad (const float* data, int num)
     for (int i = 0; i < num; ++i)
     {
         seg.push_back (data[i]);
+        ++out16;   // seg always ends at out16
         ++samplesSinceCommit;
         frameSum += (double) data[i] * data[i];
 
@@ -366,18 +461,18 @@ void Transcriber::finalizeSegment (int endSample, bool forcedCut)
     juce::String text;
     if (endSample > sr / 4)
     {
-        text = transcribe (seg.data(), endSample, false);
+        std::vector<RawWord> words;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        text = transcribe (seg.data(), endSample, false, &words);
+        lastFinalSec = (float) ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0);
 
         if (text.isNotEmpty())
         {
             const bool newBlock = committedSomething && (gap > sr * 4 || wasPaused);
+            auto built = buildLines (text, words, out16 - (juce::int64) seg.size(), newBlock);
             const juce::ScopedLock sl (resultLock);
-            bool first = true;
-            for (auto& l : juce::StringArray::fromLines (text))
-            {
-                lines.push_back ({ l, first && newBlock });
-                first = false;
-            }
+            for (auto& l : built)
+                lines.push_back (std::move (l));
             committedSomething = true;
             pausedSinceCommit = false;
         }
@@ -395,8 +490,43 @@ void Transcriber::finalizeSegment (int endSample, bool forcedCut)
     lastPartialMs = juce::Time::getMillisecondCounterHiRes();
 }
 
+std::vector<Transcriber::Line> Transcriber::buildLines (const juce::String& text, const std::vector<RawWord>& words,
+                                                       juce::int64 clipStart16, bool newBlock) const
+{
+    // The final text went through cleanup (repeats dropped, bars split), so its words are
+    // matched back to whisper's timed words in order.
+    struct Tok { int line; juce::String text; };
+    std::vector<Tok> toks;
+    juce::StringArray tokNorm, rawNorm;
+    const auto lineTexts = juce::StringArray::fromLines (text);
+    for (int li = 0; li < lineTexts.size(); ++li)
+        for (auto& w : lyricsutil::wordsOf (lineTexts[li]))
+        {
+            toks.push_back ({ li, w });
+            tokNorm.add (lyricsutil::normWord (w));
+        }
+    for (auto& w : words)
+        rawNorm.add (lyricsutil::normWord (w.text));
+
+    std::vector<Line> out ((size_t) lineTexts.size());
+    for (int li = 0; li < lineTexts.size(); ++li)
+        out[(size_t) li] = { { lineTexts[li], {}, {} }, li == 0 && newBlock };
+
+    for (auto [ti, wi] : lyricsutil::lcs (tokNorm, rawNorm))
+    {
+        const auto t = timeAt16 (clipStart16 + (juce::int64) std::llround (words[(size_t) wi].t * sr));
+        if (t.valid())
+            out[(size_t) toks[(size_t) ti].line].line.words.push_back ({ toks[(size_t) ti].text, t });
+    }
+
+    for (auto& l : out)
+        l.line.time = ! l.line.words.empty() ? l.line.words.front().time
+                                             : timeAt16 (clipStart16 + preRollFrames * frame);
+    return out;
+}
+
 //==============================================================================
-juce::String Transcriber::transcribe (const float* data, int num, bool isPartial)
+juce::String Transcriber::transcribe (const float* data, int num, bool isPartial, std::vector<RawWord>* words)
 {
     if (ctx == nullptr || num <= 0)
         return {};
@@ -453,6 +583,7 @@ juce::String Transcriber::transcribe (const float* data, int num, bool isPartial
         p.initial_prompt   = prompt.empty() ? nullptr : prompt.c_str();
         p.abort_callback   = [] (void* ud) { return static_cast<Transcriber*> (ud)->threadShouldExit(); };
         p.abort_callback_user_data = this;
+        p.token_timestamps = words != nullptr;
 
         if (isPartial)
         {
@@ -484,6 +615,29 @@ juce::String Transcriber::transcribe (const float* data, int num, bool isPartial
             auto t = cleanText (juce::String::fromUTF8 (whisper_full_get_segment_text (ctx, i)));
             if (t.isNotEmpty())
                 parts.add (t);
+        }
+
+        if (words != nullptr)
+        {
+            // Words with their DTW onset. A token starting with a space starts a new word.
+            words->clear();
+            const auto eot = whisper_token_eot (ctx);
+            for (int i = 0; i < n; ++i)
+            {
+                if (whisper_full_get_segment_no_speech_prob (ctx, i) > 0.85f)
+                    continue;
+                for (int k = 0; k < whisper_full_n_tokens (ctx, i); ++k)
+                {
+                    const auto td = whisper_full_get_token_data (ctx, i, k);
+                    if (td.id >= eot)
+                        continue;
+                    const auto txt = juce::String::fromUTF8 (whisper_token_to_str (ctx, td.id));
+                    if (txt.startsWithChar (' ') || words->empty())
+                        words->push_back ({ txt.trimStart(), juce::jmax (0.0, td.t_dtw / 100.0 - dtwOffset) });
+                    else
+                        words->back().text += txt;
+                }
+            }
         }
         if (debugLog)
         {

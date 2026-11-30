@@ -1,0 +1,91 @@
+// Opens the real editor offscreen with example lyrics (with bar timing) and saves PNGs of the
+// "Barras" and "Texto" views, plus the .lrc / .srt / .mid exports, to check them without a DAW.
+//
+//   barras_uisnap <outDir>
+
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "PluginProcessor.h"
+#include "Text.h"
+
+namespace
+{
+    LyricLine line (const char* text, double bar, double beat, std::initializer_list<double> wordBeats)
+    {
+        LyricLine l;
+        l.text = tr (text);
+        auto mk = [] (double quarters)
+        {
+            HostTime t;
+            t.ppq = quarters;
+            t.bpm = 92.0;
+            t.sec = quarters * 60.0 / 92.0;
+            return t;
+        };
+        l.time = mk ((bar - 1) * 4 + (beat - 1));
+        auto words = juce::StringArray::fromTokens (l.text, " ", "");
+        int i = 0;
+        for (double b : wordBeats)
+            if (i < words.size())
+                l.words.push_back ({ words[i++], mk ((bar - 1) * 4 + (b - 1)) });
+        return l;
+    }
+}
+
+int main (int argc, char* argv[])
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const juce::File out (argc > 1 ? argv[1] : "build/uisnap");
+    out.createDirectory();
+
+    LyricsDoc doc;
+    doc.append (line ("Llego tarde al beat pero nunca a la cita", 17, 1, { 1, 1.5, 1.75, 2, 2.5, 2.75, 3.25, 3.5, 3.75 }), false);
+    doc.append (line ("con la letra en la mano y la mente bendita", 18, 1, { 1, 1.25, 1.5, 2, 2.25, 2.5, 3, 3.25, 3.5, 4 }), false);
+    doc.append (line ("si me ves en la esquina tirando unas rimas", 19, 1, { 1, 1.25, 1.5, 2, 2.25, 2.5, 3.5, 4 }), false);
+    doc.append (line ("es que el barrio me enseñó a subir las tarimas", 20, 1, { 1, 1.25, 1.5, 2, 2.75, 3, 3.5, 3.75, 4 }), false);
+    doc.append (line ("Mira cómo siempre te presento", 33, 1, { 1, 1.5, 2, 3 }), true);
+    doc.append (line ("me dicen la verdad, yo nunca me ausento", 34, 1, { 1, 1.5, 2, 2.5, 3, 3.25, 3.5, 4 }), false);
+    doc.append (line ("a veces no tengo lo que importa", 35, 1, { 1, 1.25, 2, 2.5, 3, 3.25, 3.5 }), false);
+    doc.append (line ("pero mira cómo importo cuando importo todo el día el documento", 36, 1, { 1, 1.5, 2, 2.5, 3, 3.5 }), false);
+
+    juce::XmlElement xml ("BARRAS");
+    xml.setAttribute ("model", "rapido");   // not downloaded: nothing gets loaded
+    xml.setAttribute ("fontSize", 20.0);
+    xml.setAttribute ("editorW", 640);
+    xml.setAttribute ("editorH", 760);
+    xml.createNewChildElement ("LYRICS")->addTextElement (doc.getText());
+    doc.toXml (xml);
+    juce::MemoryBlock state;
+    juce::AudioProcessor::copyXmlToBinary (xml, state);
+
+    std::unique_ptr<juce::AudioProcessor> proc (createPluginFilter());
+    proc->setStateInformation (state.getData(), (int) state.getSize());
+
+    for (bool bars : { true, false })
+    {
+        dynamic_cast<BarrasProcessor*> (proc.get())->showBars = bars;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc->createEditorIfNeeded());
+        ed->setVisible (true);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (400);   // timers: refresh, live strip
+        proc->editorBeingDeleted (ed.get());
+        const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream os (out.getChildFile (bars ? "barras.png" : "texto.png"));
+        os.setPosition (0);
+        os.truncate();
+        juce::PNGImageFormat().writeImageToStream (img, os);
+    }
+
+    const auto d = dynamic_cast<BarrasProcessor*> (proc.get())->getDoc();
+    out.getChildFile ("letra.lrc").replaceWithText (d.toLrc());
+    out.getChildFile ("letra.srt").replaceWithText (d.toSrt());
+    int bar = 0;
+    auto mf = d.toMidi (bar);
+    {
+        auto f = out.getChildFile ("letra.mid");
+        f.deleteFile();
+        juce::FileOutputStream os (f);
+        mf.writeTo (os);
+    }
+    std::printf ("MIDI desde el compas %d, %d eventos\n", bar, mf.getTrack (0)->getNumEvents());
+    std::printf ("listo: %s\n", out.getFullPathName().toRawUTF8());
+    return 0;
+}

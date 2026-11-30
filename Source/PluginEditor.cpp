@@ -408,8 +408,27 @@ void SettingsContent::paint (Graphics& g)
 }
 
 //==============================================================================
+void MidiDragButton::mouseDrag (const MouseEvent& e)
+{
+    TextButton::mouseDrag (e);
+    if (dragging || e.getDistanceFromDragStart() < 6 || ! makeFile)
+        return;
+    const auto f = makeFile();
+    if (! f.existsAsFile())
+        return;
+    dragging = true;
+    DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this, [this] { dragging = false; });
+}
+
+void MidiDragButton::mouseUp (const MouseEvent& e)
+{
+    TextButton::mouseUp (e);
+    dragging = false;
+}
+
+//==============================================================================
 BarrasEditor::BarrasEditor (BarrasProcessor& p)
-    : AudioProcessorEditor (p), proc (p), settings (p)
+    : AudioProcessorEditor (p), proc (p), barsView (p), settings (p)
 {
     setLookAndFeel (&lnf);
 
@@ -439,7 +458,22 @@ BarrasEditor::BarrasEditor (BarrasProcessor& p)
                                    Palette::faint);
     lyrics.setText (proc.getLyrics(), false);
     lyrics.onTextChange = [this] { proc.setLyrics (lyrics.getText()); statsDirty = true; };
-    addAndMakeVisible (lyrics);
+    addChildComponent (lyrics);
+
+    barsView.setFontSize (proc.getFontSize());
+    barsView.onEditLine = [this] (int line) { editLine (line); };
+    addChildComponent (barsView);
+
+    for (auto* b : { &viewText, &viewBars })
+    {
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (1);
+        addAndMakeVisible (*b);
+    }
+    viewText.setTooltip ("La letra como texto, para editarla");
+    viewBars.setTooltip (tr ("Compás de cada línea, rimas en colores y sílabas (doble clic en una línea para editarla)"));
+    viewText.onClick = [this] { if (viewText.getToggleState()) setView (false); };
+    viewBars.onClick = [this] { if (viewBars.getToggleState()) setView (true); };
 
     proc.onTextAppended = [this] (const String& piece) { appendPiece (piece); };
 
@@ -452,15 +486,43 @@ BarrasEditor::BarrasEditor (BarrasProcessor& p)
         copyBtn.setButtonText (tr ("¡Copiado!"));
         copyResetMs = nowMs() + 1500.0;
     };
-    saveBtn.setButtonText ("Guardar .txt");
-    saveBtn.onClick = [this] { saveToFile(); };
+    exportBtn.setButtonText (tr ("Exportar…"));
+    exportBtn.setTooltip ("Letra (.txt), letra sincronizada (.lrc), subtítulos (.srt) o MIDI");
+    exportBtn.onClick = [this] { showExportMenu(); };
+
+    midiBtn.setButtonText ("MIDI");
+    midiBtn.setTooltip (tr ("Arrastralo a una pista MIDI: una nota por palabra, donde la rapeaste"));
+    midiBtn.makeFile = [this]
+    {
+        const auto doc = proc.getDoc();
+        if (! doc.hasTimedWords())
+            return File();
+        int bar = 1;
+        const auto mf = doc.toMidi (bar);
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("Barras").getChildFile (
+            tr ("barras desde compás ") + String (bar) + ".mid");
+        f.getParentDirectory().createDirectory();
+        f.deleteFile();
+        FileOutputStream out (f);
+        if (! out.openedOk() || ! mf.writeTo (out))
+            return File();
+        out.flush();
+        return f;
+    };
+    midiBtn.onClick = [this]
+    {
+        midiHint = proc.getDoc().hasTimedWords()
+                       ? tr ("Arrastrá el botón MIDI a una pista del DAW. El clip arranca en el compás de la primera palabra.")
+                       : tr ("Todavía no hay tiempos: rapeá con el transporte del DAW andando.");
+        midiHintUntilMs = nowMs() + 4000.0;
+    };
     clearBtn.setButtonText ("Limpiar");
     clearBtn.onClick = [this] { clearLyrics(); };
     fontDown.onClick = [this] { setFontSize (proc.getFontSize() - 2.0f); };
     fontUp.onClick = [this] { setFontSize (proc.getFontSize() + 2.0f); };
     fontDown.setTooltip ("Letra más chica");
     fontUp.setTooltip ("Letra más grande");
-    for (auto* b : { &copyBtn, &saveBtn, &clearBtn, &fontDown, &fontUp })
+    for (auto* b : { &copyBtn, &exportBtn, &clearBtn, &fontDown, &fontUp, static_cast<TextButton*> (&midiBtn) })
         addAndMakeVisible (*b);
 
     settings.onDone = [this] { showSettings (false); };
@@ -468,9 +530,12 @@ BarrasEditor::BarrasEditor (BarrasProcessor& p)
     settingsView.setScrollBarsShown (true, false);
     addChildComponent (settingsView);
 
+    // setResizeLimits resizes (and resized() stores the size): read the saved one first.
+    const int savedW = proc.editorWidth, savedH = proc.editorHeight;
     setResizable (true, true);
-    setResizeLimits (480, 480, 1600, 1800);
-    setSize (proc.editorWidth, proc.editorHeight);
+    setResizeLimits (560, 480, 1600, 1800);
+    setSize (jmax (560, savedW), jmax (480, savedH));
+    setView (proc.showBars);
 
     // First run: nothing downloaded yet -> go straight to choosing a model.
     bool any = false;
@@ -531,13 +596,18 @@ void BarrasEditor::resized()
     settingsBtn.setBounds (header.removeFromRight (36));
     header.removeFromRight (10);
     listenBtn.setBounds (header.removeFromRight (172));
+    header.removeFromRight (12);
+    viewBars.setBounds (header.removeFromRight (66).reduced (0, 3));
+    viewText.setBounds (header.removeFromRight (62).reduced (0, 3));
 
     auto footer = r.removeFromBottom (footerH).reduced (pad, 11);
     clearBtn.setBounds (footer.removeFromRight (78));
     footer.removeFromRight (6);
-    saveBtn.setBounds (footer.removeFromRight (100));
+    exportBtn.setBounds (footer.removeFromRight (92));
     footer.removeFromRight (6);
-    copyBtn.setBounds (footer.removeFromRight (78));
+    copyBtn.setBounds (footer.removeFromRight (74));
+    footer.removeFromRight (6);
+    midiBtn.setBounds (footer.removeFromRight (62));
     footer.removeFromRight (14);
     fontUp.setBounds (footer.removeFromRight (36));
     footer.removeFromRight (4);
@@ -545,6 +615,7 @@ void BarrasEditor::resized()
 
     live.setBounds (r.removeFromBottom (liveH).reduced (pad, 8));
     lyrics.setBounds (r.reduced (pad - 6, 6));
+    barsView.setBounds (r.reduced (pad - 12, 6));
 
     settingsView.setBounds (getLocalBounds().withTrimmedTop (headerH));
     settings.setSize (settingsView.getWidth() - (settingsView.getHeight() < SettingsContent::preferredHeight ? 10 : 0),
@@ -586,6 +657,12 @@ void BarrasEditor::timerCallback()
             break;
         case ListenButton::Mode::Error:      hint = proc.transcriber.getError(); break;
     }
+    // A heavy model on this PC: say so instead of letting the lyrics lag silently.
+    const float lastFinal = proc.transcriber.getLastFinalSeconds();
+    if (mode == ListenButton::Mode::Listening && ! proc.transcriber.isBusy() && lastFinal > 4.0f)
+        hint = tr ("Este modelo tarda ") + String (roundToInt (lastFinal)) + tr (" s por frase en tu PC. Para ver la letra en vivo, usá Equilibrado.");
+    if (midiHintUntilMs > now)
+        hint = midiHint;
     live.update (active ? proc.getInputLevel() : 0.0f, active ? proc.transcriber.getPartial() : String(), hint, active);
 
     if (settingsView.isVisible())
@@ -617,6 +694,9 @@ void BarrasEditor::timerCallback()
 
     if (statsDirty)
         updateStats();
+
+    if (barsView.isVisible())
+        barsView.refresh();
 }
 
 void BarrasEditor::appendPiece (const String& piece)
@@ -647,14 +727,18 @@ void BarrasEditor::setFontSize (float s)
 {
     proc.setFontSize (s);
     lyrics.applyFontToAllText (uiFont (proc.getFontSize()), true);
+    barsView.setFontSize (proc.getFontSize());
 }
 
 void BarrasEditor::showSettings (bool show)
 {
     settingsView.setVisible (show);
     settingsBtn.setToggleState (show, dontSendNotification);
-    for (auto* c : std::initializer_list<Component*> { &lyrics, &live, &copyBtn, &saveBtn, &clearBtn, &fontDown, &fontUp })
+    for (auto* c : std::initializer_list<Component*> { &live, &copyBtn, &exportBtn, &clearBtn, &fontDown, &fontUp,
+                                                       &midiBtn, &viewText, &viewBars })
         c->setVisible (! show);
+    lyrics.setVisible (! show && ! proc.showBars);
+    barsView.setVisible (! show && proc.showBars);
     if (show)
     {
         settings.setMessage ({});
@@ -684,22 +768,87 @@ void BarrasEditor::updateStats()
     }
 }
 
-void BarrasEditor::saveToFile()
+void BarrasEditor::setView (bool bars)
 {
-    const auto name = "barras " + Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M") + ".txt";
-    chooser = std::make_unique<FileChooser> ("Guardar letra",
+    proc.showBars = bars;
+    viewBars.setToggleState (bars, dontSendNotification);
+    viewText.setToggleState (! bars, dontSendNotification);
+    if (! settingsView.isVisible())
+    {
+        lyrics.setVisible (! bars);
+        barsView.setVisible (bars);
+        if (bars)
+            barsView.refresh();
+    }
+}
+
+void BarrasEditor::editLine (int line)
+{
+    setView (false);
+    const auto text = lyrics.getText();
+    int pos = 0;
+    for (int i = 0; i < line && pos >= 0; ++i)
+    {
+        pos = text.indexOfChar (pos, '\n');
+        if (pos >= 0)
+            ++pos;
+    }
+    lyrics.grabKeyboardFocus();
+    lyrics.setCaretPosition (jmax (0, pos));
+}
+
+void BarrasEditor::showExportMenu()
+{
+    const auto doc = proc.getDoc();
+    bool timed = false;
+    for (auto& l : doc.getLines())
+        timed = timed || l.time.sec >= 0.0;
+    const bool words = doc.hasTimedWords();
+
+    PopupMenu m;
+    m.addItem (1, "Letra (.txt)");
+    m.addItem (2, "Letra sincronizada (.lrc)", timed);
+    m.addItem (3, tr ("Subtítulos (.srt)"), timed);
+    m.addItem (4, "MIDI: una nota por palabra (.mid)", words);
+    if (! timed)
+    {
+        m.addSeparator();
+        m.addItem (-1, tr ("Para .lrc, .srt y MIDI, rapeá con el transporte andando"), false);
+    }
+
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&exportBtn), [this, doc] (int r)
+    {
+        if (r == 1) saveAs ("txt", [doc] (const File& f) { return f.replaceWithText (doc.getText()); });
+        if (r == 2) saveAs ("lrc", [doc] (const File& f) { return f.replaceWithText (doc.toLrc()); });
+        if (r == 3) saveAs ("srt", [doc] (const File& f) { return f.replaceWithText (doc.toSrt()); });
+        if (r == 4)
+            saveAs ("mid", [doc] (const File& f)
+            {
+                int bar = 1;
+                const auto mf = doc.toMidi (bar);
+                f.deleteFile();
+                FileOutputStream out (f);
+                return out.openedOk() && mf.writeTo (out);
+            });
+    });
+}
+
+void BarrasEditor::saveAs (const String& ext, std::function<bool (const File&)> write)
+{
+    const auto name = "barras " + Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M") + "." + ext;
+    chooser = std::make_unique<FileChooser> ("Exportar",
                                              File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (name),
-                                             "*.txt");
+                                             "*." + ext);
     chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles
                               | FileBrowserComponent::warnAboutOverwriting,
-                          [this] (const FileChooser& fc)
+                          [ext, write] (const FileChooser& fc)
                           {
                               auto f = fc.getResult();
                               if (f == File())
                                   return;
-                              if (! f.hasFileExtension ("txt"))
-                                  f = f.withFileExtension ("txt");
-                              f.replaceWithText (lyrics.getText());
+                              if (! f.hasFileExtension (ext))
+                                  f = f.withFileExtension (ext);
+                              write (f);
                           });
 }
 

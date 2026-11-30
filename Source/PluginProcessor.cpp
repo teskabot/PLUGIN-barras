@@ -35,9 +35,24 @@ void BarrasProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         buffer.clear (c, 0, buffer.getNumSamples());
 
     bool recording = false;
+    HostTime t;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
+        {
             recording = pos->getIsRecording();
+            // Only a rolling transport gives the words a place in the song.
+            if (pos->getIsPlaying() && pos->getPpqPosition() && pos->getBpm() && *pos->getBpm() > 0.0)
+            {
+                t.ppq = *pos->getPpqPosition();
+                t.bpm = *pos->getBpm();
+                t.sec = pos->getTimeInSeconds().orFallback (-1.0);
+                if (auto ts = pos->getTimeSignature())
+                {
+                    t.tsNum = juce::jmax (1, ts->numerator);
+                    t.tsDen = juce::jmax (1, ts->denominator);
+                }
+            }
+        }
     hostRecording = recording;
 
     float peak = 0.0f;
@@ -49,7 +64,7 @@ void BarrasProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                         && (! recOnly.load() || recording)
                         && transcriber.getState() == Transcriber::State::Ready;
 
-    transcriber.pushAudio (buffer, active);
+    transcriber.pushAudio (buffer, active, t);
     // Audio passes through untouched.
 }
 
@@ -83,17 +98,9 @@ void BarrasProcessor::appendLine (const Transcriber::Line& line)
     juce::String piece;
     {
         const juce::ScopedLock sl (lyricsLock);
-        const auto trimmedEnd = lyrics.trimEnd();
-
-        if (trimmedEnd.isEmpty())
-            piece = line.text;
-        else if (line.startsNewBlock)
-            piece = (lyrics.endsWith ("\n\n") ? "" : lyrics.endsWith ("\n") ? "\n" : "\n\n") + line.text;
-        else
-            piece = (lyrics.endsWith ("\n") ? "" : "\n") + line.text;
-
-        lyrics += piece;
+        piece = doc.append (line.line, line.startsNewBlock);
     }
+    ++docVersion;
 
     if (onTextAppended)
         onTextAppended (piece);
@@ -102,13 +109,22 @@ void BarrasProcessor::appendLine (const Transcriber::Line& line)
 juce::String BarrasProcessor::getLyrics() const
 {
     const juce::ScopedLock sl (lyricsLock);
-    return lyrics;
+    return doc.getText();
 }
 
 void BarrasProcessor::setLyrics (const juce::String& text)
 {
+    {
+        const juce::ScopedLock sl (lyricsLock);
+        doc.setText (text);
+    }
+    ++docVersion;
+}
+
+LyricsDoc BarrasProcessor::getDoc() const
+{
     const juce::ScopedLock sl (lyricsLock);
-    lyrics = text;
+    return doc;
 }
 
 void BarrasProcessor::setLanguage (const juce::String& code)
@@ -150,7 +166,12 @@ void BarrasProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml.setAttribute ("fontSize", (double) fontSize);
     xml.setAttribute ("editorW", editorWidth);
     xml.setAttribute ("editorH", editorHeight);
-    xml.createNewChildElement ("LYRICS")->addTextElement (getLyrics());
+    xml.setAttribute ("view", showBars ? "barras" : "texto");
+    {
+        const juce::ScopedLock sl (lyricsLock);
+        xml.createNewChildElement ("LYRICS")->addTextElement (doc.getText());
+        doc.toXml (xml);   // bar/beat of every line and word
+    }
     copyXmlToBinary (xml, destData);
 }
 
@@ -167,9 +188,16 @@ void BarrasProcessor::setStateInformation (const void* data, int sizeInBytes)
     setFontSize ((float) xml->getDoubleAttribute ("fontSize", 20.0));
     editorWidth = xml->getIntAttribute ("editorW", editorWidth);
     editorHeight = xml->getIntAttribute ("editorH", editorHeight);
+    showBars = xml->getStringAttribute ("view", "barras") != "texto";
 
     if (auto* l = xml->getChildByName ("LYRICS"))
-        setLyrics (l->getAllSubText());
+    {
+        {
+            const juce::ScopedLock sl (lyricsLock);
+            doc.fromXml (xml->getChildByName ("TIMING"), l->getAllSubText());
+        }
+        ++docVersion;
+    }
 
     const auto newModel = ModelManager::byId (xml->getStringAttribute ("model")).id;
     if (newModel != modelId || modelLoadPending)
