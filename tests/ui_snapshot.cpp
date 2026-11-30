@@ -1,10 +1,11 @@
-// Opens the real editor offscreen with example lyrics (with bar timing) and saves PNGs of the
-// "Barras" and "Texto" views, plus the .lrc / .srt / .mid exports, to check them without a DAW.
+// Opens the real editor offscreen with example lyrics (with bar timing) and saves PNGs of every
+// state at 100% and 200%, plus the .lrc / .srt / .mid exports, to check them without a DAW.
+// Opens no audio device, loads no model and saves no settings.
 //
 //   barras_uisnap <outDir>
 
 #include <juce_audio_utils/juce_audio_utils.h>
-#include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include "Text.h"
 
 namespace
@@ -60,21 +61,97 @@ int main (int argc, char* argv[])
     std::unique_ptr<juce::AudioProcessor> proc (createPluginFilter());
     proc->setStateInformation (state.getData(), (int) state.getSize());
 
-    for (bool bars : { true, false })
+    using Mode = ListenButton::Mode;
+    struct Shot
     {
-        dynamic_cast<BarrasProcessor*> (proc.get())->showBars = bars;
-        std::unique_ptr<juce::AudioProcessorEditor> ed (proc->createEditorIfNeeded());
+        const char* name;
+        EditorStatus status;
+        bool lyrics = true, bars = true, settings = false;
+        int dropMs = -1;            // >= 0: capture this long after the last two lines start to fall
+        int w = 640, h = 760;
+    };
+    auto status = [] (Mode m) { EditorStatus e; e.mode = m; return e; };
+
+    auto heard = status (Mode::Listening);
+    heard.level = 0.4f;
+    heard.partial = tr ("y cuando bajo del bondi en Valentín Alsina el viento");
+    auto rec = heard;
+    rec.hostRecording = true;
+    rec.level = 0.9f;
+    auto slow = status (Mode::Listening);
+    slow.lastFinalSeconds = 7.0f;
+    auto down = status (Mode::NoModel);
+    down.downloading = true;
+    down.progress = 0.42f;
+    auto err = status (Mode::Error);
+    err.error = tr ("No pude abrir el modelo. Probá descargarlo de nuevo.");
+    const auto idle = status (Mode::Listening);
+
+    std::vector<Shot> shots {
+        { "vacio", idle, false },
+        { "sin-modelo", status (Mode::NoModel), false },
+        { "cargando", status (Mode::Loading), false },
+        { "descargando", down, false },
+        { "escribiendo", heard },
+        { "grabando", rec },
+        { "listo", idle },
+        { "aviso", slow },
+        { "pausa", status (Mode::Paused) },
+        { "espera-rec", status (Mode::WaitingRec) },
+        { "error", err },
+        { "error-vacio", err, false },
+        { "gesto", idle, true, true, false, 1150 },
+        { "texto", idle, true, false },
+        { "texto-vacio", idle, false, false },
+        { "ajustes", idle, true, true, true },
+        { "minimo", heard, true, true, false, -1, 560, 480 },
+        { "minimo-ajustes", idle, true, true, true, -1, 560, 480 },
+    };
+
+    auto& barras = dynamic_cast<BarrasProcessor&> (*proc);
+    for (auto& shot : shots)
+    {
+        std::unique_ptr<juce::AudioProcessor> vacio;
+        auto* p = proc.get();
+        if (! shot.lyrics)
+        {
+            juce::XmlElement e ("BARRAS");
+            e.setAttribute ("model", "rapido");
+            juce::MemoryBlock m;
+            juce::AudioProcessor::copyXmlToBinary (e, m);
+            vacio.reset (createPluginFilter());
+            vacio->setStateInformation (m.getData(), (int) m.getSize());
+            p = vacio.get();
+        }
+        auto& bp = dynamic_cast<BarrasProcessor&> (*p);
+        bp.showBars = shot.bars;
+        bp.editorWidth = shot.w;
+        bp.editorHeight = shot.h;
+
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditorIfNeeded());
+        auto& be = dynamic_cast<BarrasEditor&> (*ed);
+        be.demoStatus = [&shot] (EditorStatus& e) { e = shot.status; };
         ed->setVisible (true);
+        be.demoSettings (shot.settings);
         juce::MessageManager::getInstance()->runDispatchLoopUntil (400);   // timers: refresh, live strip
-        proc->editorBeingDeleted (ed.get());
-        const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-        juce::FileOutputStream os (out.getChildFile (bars ? "barras.png" : "texto.png"));
-        os.setPosition (0);
-        os.truncate();
-        juce::PNGImageFormat().writeImageToStream (img, os);
+        if (shot.dropMs >= 0)
+        {
+            be.demoDrop (2);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (shot.dropMs);
+        }
+        for (int scale : { 1, 2 })
+        {
+            const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, (float) scale);
+            juce::FileOutputStream os (out.getChildFile (juce::String (shot.name) + (scale == 1 ? "-100.png" : "-200.png")));
+            os.setPosition (0);
+            os.truncate();
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        }
+        p->editorBeingDeleted (ed.get());
+        ed = nullptr;
     }
 
-    const auto d = dynamic_cast<BarrasProcessor*> (proc.get())->getDoc();
+    const auto d = barras.getDoc();
     out.getChildFile ("letra.lrc").replaceWithText (d.toLrc());
     out.getChildFile ("letra.srt").replaceWithText (d.toSrt());
     int bar = 0;

@@ -25,6 +25,8 @@ OutputBaseFilename=BARRAS-Setup-{#AppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=Barras.ico
+UninstallDisplayIcon={app}\Barras.ico
 InfoAfterFile=LEEME.txt
 UninstallDisplayName={#AppName}
 ; If the DAW has the plugin loaded, offer to close it instead of failing on a locked file.
@@ -40,6 +42,8 @@ es.WelcomeLabel2=Esto va a instalar [name/ver]: un plugin VST3 que transcribe en
 [Files]
 Source: "{#Stage}\Barras.vst3\*"; DestDir: "{commoncf64}\VST3\Barras.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "LEEME.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Barras.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\Fonts\OFL-*.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "THIRD_PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Code]

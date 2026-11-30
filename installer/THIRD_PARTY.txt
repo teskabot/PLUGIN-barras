@@ -16,3 +16,6 @@ Modelos de voz Whisper (los descarga el plugin desde Hugging Face)
 VST3 SDK (dentro del plugin)
   https://github.com/steinbergmedia/vst3sdk
   VST es una marca registrada de Steinberg Media Technologies GmbH.
+
+Tipografias Archivo, Geist y JetBrains Mono (dentro del plugin)
+  Licencia: SIL Open Font License 1.1 (OFL-archivo.txt, OFL-geist.txt, OFL-jetbrainsmono.txt).

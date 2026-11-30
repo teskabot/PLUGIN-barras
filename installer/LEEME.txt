@@ -1,5 +1,6 @@
-BARRAS by teskadev - transcripcion en vivo de tus barras
-=========================================================
+barras. - transcripcion en vivo de tus barras
+TESKADEV // VALENTIN ALSINA
+=============================================
 
 Ultimo paso, en Ableton Live (una sola vez)
 -------------------------------------------
@@ -21,7 +22,7 @@ como efecto VST3 en la pista de la voz.
 Como se usa
 -----------
 - Rapea. Abajo ves en gris lo que esta escuchando; cuando haces una pausa,
-  la frase se escribe en la letra (aparece en verde y despues queda en blanco).
+  la frase se escribe en la letra (las palabras caen a tempo y quedan).
 - Arriba: "Escuchando" / "En pausa" (tocalo para pausar o seguir).
 - Edita el texto directo. Copiar, Guardar .txt, Limpiar (Ctrl+Z lo deshace),
   A- / A+ para el tamano de letra.

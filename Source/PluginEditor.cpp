@@ -3,13 +3,15 @@
 #include <cmath>
 
 using namespace juce;
+namespace tc = teska::color;
 
 namespace
 {
-    constexpr int headerH = 64;
-    constexpr int footerH = 56;
-    constexpr int liveH = 78;
-    constexpr int pad = 20;
+    constexpr int plateH = teska::size::plate;
+    constexpr int barH = 48;        // toolbars above and below the screen
+    constexpr int footH = teska::size::foot;
+    constexpr int liveH = 112;
+    constexpr int pad = 16;
 
     double nowMs() { return Time::getMillisecondCounterHiRes(); }
 
@@ -49,83 +51,90 @@ void ListenButton::setMode (Mode m, float pulsePhase)
 void ListenButton::paintButton (Graphics& g, bool over, bool down)
 {
     auto r = getLocalBounds().toFloat().reduced (0.5f);
-    const float corner = r.getHeight() * 0.5f;
-    const float pulse = 0.5f + 0.5f * std::sin (phase * MathConstants<float>::twoPi);
+    r.removeFromBottom (1.0f);   // room for the 1 px travel
+    if (down)
+        r.translate (0.0f, 1.0f);
+
+    const float corner = (float) teska::size::radius;
+    const float pulse = teska::reduceMotion() ? 1.0f : 0.5f + 0.5f * std::sin (phase * MathConstants<float>::twoPi);
 
     String label;
-    Colour textCol = Palette::text;
+    Colour textCol = tc::tx;
+
+    if (mode == Mode::Listening)
+    {
+        g.setColour (tc::green);
+        g.fillRoundedRectangle (r, corner);
+        if (over)
+        {
+            g.setColour (Colours::white.withAlpha (0.22f));
+            g.fillRoundedRectangle (r, corner);
+        }
+        textCol = tc::base;
+    }
+    else
+    {
+        g.setColour (over ? tc::line : tc::elevated);
+        g.fillRoundedRectangle (r, corner);
+        g.setColour (mode == Mode::Error ? tc::red : over ? tc::tx3 : tc::lineHi);
+        g.drawRoundedRectangle (r, corner, 1.0f);
+    }
 
     switch (mode)
     {
-        case Mode::Listening:
-            g.setColour (Palette::accent.withAlpha (down ? 0.85f : over ? 0.95f : 1.0f));
-            g.fillRoundedRectangle (r, corner);
-            textCol = Palette::accentInk;
-            label = "Escuchando";
-            break;
-        case Mode::WaitingRec:
-            g.setColour (Palette::accent.withAlpha (0.10f));
-            g.fillRoundedRectangle (r, corner);
-            g.setColour (Palette::accent.withAlpha (0.6f));
-            g.drawRoundedRectangle (r, corner, 1.0f);
-            textCol = Palette::accent;
-            label = "Esperando REC";
-            break;
-        default:
-            g.setColour (over ? Palette::panel2.brighter (0.08f) : Palette::panel2);
-            g.fillRoundedRectangle (r, corner);
-            g.setColour (Palette::line);
-            g.drawRoundedRectangle (r, corner, 1.0f);
-            label = mode == Mode::Paused  ? String ("En pausa")
-                  : mode == Mode::Loading ? tr ("Cargando modelo…")
-                  : mode == Mode::NoModel ? tr ("Elegí un modelo")
-                                          : String ("Error de modelo");
-            textCol = mode == Mode::Paused ? Palette::muted : Palette::text;
-            break;
+        case Mode::Listening:  label = "Escuchando"; break;
+        case Mode::WaitingRec: label = "Esperando REC"; break;
+        case Mode::Paused:     label = "En pausa"; textCol = tc::tx2; break;
+        case Mode::Loading:    label = tr ("Cargando modelo"); break;
+        case Mode::NoModel:    label = tr ("Elegí un modelo"); break;
+        case Mode::Error:      label = "Error de modelo"; break;
     }
 
     // Icon on the left.
-    const Point<float> ic (r.getX() + 20.0f, r.getCentreY());
+    const Point<float> ic (r.getX() + 18.0f, r.getCentreY());
     switch (mode)
     {
         case Mode::Listening:
-            drawDot (g, ic, 7.0f, Palette::accentInk.withAlpha (0.18f * pulse));
-            drawDot (g, ic, 4.0f, Palette::accentInk);
+            drawDot (g, ic, 7.0f, tc::base.withAlpha (0.18f * pulse));
+            drawDot (g, ic, 4.0f, tc::base);
             break;
         case Mode::WaitingRec:
-            g.setColour (Palette::rec);
+            g.setColour (tc::red);
             g.drawEllipse (Rectangle<float> (9.0f, 9.0f).withCentre (ic), 1.6f);
             break;
         case Mode::Paused:
-            g.setColour (Palette::muted);
-            g.fillRoundedRectangle (ic.x - 4.5f, ic.y - 5.5f, 3.0f, 11.0f, 1.0f);
-            g.fillRoundedRectangle (ic.x + 1.5f, ic.y - 5.5f, 3.0f, 11.0f, 1.0f);
+            g.setColour (tc::tx2);
+            g.fillRect (ic.x - 4.5f, ic.y - 5.5f, 3.0f, 11.0f);
+            g.fillRect (ic.x + 1.5f, ic.y - 5.5f, 3.0f, 11.0f);
             break;
         case Mode::Loading:
         case Mode::NoModel:
-            drawDot (g, ic, 4.0f, Palette::warn.withAlpha (mode == Mode::Loading ? 0.4f + 0.6f * pulse : 1.0f));
+            teska::drawLed (g, ic, tc::amber.withAlpha (mode == Mode::Loading ? 0.4f + 0.6f * pulse : 1.0f));
             break;
         case Mode::Error:
-            drawDot (g, ic, 4.0f, Palette::rec);
+            teska::drawLed (g, ic, tc::red);
             break;
     }
 
     g.setColour (textCol);
-    g.setFont (uiFont (14.0f, true));
-    g.drawFittedText (label, r.toNearestInt().withTrimmedLeft (34).withTrimmedRight (12), Justification::centredLeft, 1);
+    g.setFont (teska::mono (11.0f, true).withExtraKerningFactor (0.06f));
+    g.drawText (teska::upper (label), r.toNearestInt().withTrimmedLeft (32).withTrimmedRight (6), Justification::centredLeft, true);
 }
 
 //==============================================================================
-void SettingsIconButton::paintButton (Graphics& g, bool over, bool)
+void SettingsIconButton::paintButton (Graphics& g, bool over, bool down)
 {
     auto r = getLocalBounds().toFloat().reduced (0.5f);
+    r.removeFromBottom (1.0f);
     const bool on = getToggleState();
-    g.setColour (on ? Palette::accent.withAlpha (0.12f) : over ? Palette::panel2.brighter (0.08f) : Palette::panel2);
-    g.fillRoundedRectangle (r, 10.0f);
-    g.setColour (on ? Palette::accent.withAlpha (0.7f) : Palette::line);
-    g.drawRoundedRectangle (r, 10.0f, 1.0f);
+    if (down)
+        r.translate (0.0f, 1.0f);
+    g.setColour (on || over ? tc::line : tc::elevated);
+    g.fillRoundedRectangle (r, (float) teska::size::radius);
+    g.setColour (on ? tc::tx : over ? tc::tx3 : tc::lineHi);
+    g.drawRoundedRectangle (r, (float) teska::size::radius, 1.0f);
 
-    const auto col = on ? Palette::accent : Palette::text;
+    const auto col = tc::tx;
     auto c = r.getCentre();
     const float w = 16.0f;
     const float knobs[] = { 0.3f, 0.7f, 0.45f };
@@ -133,65 +142,86 @@ void SettingsIconButton::paintButton (Graphics& g, bool over, bool)
     {
         const float y = c.y + (float) (i - 1) * 5.5f;
         g.setColour (col.withAlpha (0.55f));
-        g.fillRoundedRectangle (c.x - w * 0.5f, y - 0.75f, w, 1.5f, 0.75f);
+        g.fillRect (c.x - w * 0.5f, y - 0.75f, w, 1.5f);
         drawDot (g, { c.x - w * 0.5f + w * knobs[i], y }, 2.6f, col);
     }
 }
 
 //==============================================================================
-void LiveStrip::update (float level, const String& partialText, const String& hintText, bool active)
+void LiveStrip::update (float level, const Info& next)
 {
-    // Shift the meter history; draw the newest bar in the middle so it looks like a voice wave.
-    for (int i = 4; i > 0; --i)
-        levels[i] = levels[i - 1];
-    const float db = Decibels::gainToDecibels (level, -60.0f);
-    levels[0] = active ? jlimit (0.0f, 1.0f, jmap (db, -54.0f, -6.0f, 0.0f, 1.0f)) : 0.0f;
+    const float target = next.active ? Decibels::gainToDecibels (level, -60.0f) : -60.0f;
+    const float nextDb = jmax (target, db - 1.5f);   // falls 45 dB/s
+    const bool animated = next.isPartial || next.progress == Info::unknownProgress;
 
-    if (partialText != partial || hintText != hint || active != isActive || level > 0.0005f)
+    if (nextDb != db || animated || next.label != info.label || next.stats != info.stats || next.text != info.text
+        || next.jp != info.jp || next.tone != info.tone || next.isPartial != info.isPartial || next.isError != info.isError
+        || next.active != info.active || next.progress != info.progress)
     {
-        partial = partialText;
-        hint = hintText;
-        isActive = active;
+        db = nextDb;
+        info = next;
         repaint();
     }
+    ++tick;
 }
 
 void LiveStrip::paint (Graphics& g)
 {
-    auto r = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (Palette::panel);
-    g.fillRoundedRectangle (r, 12.0f);
-    g.setColour (Palette::line);
-    g.drawRoundedRectangle (r, 12.0f, 1.0f);
+    auto r = getLocalBounds();
+    g.setColour (tc::line);
+    g.fillRect (r.removeFromTop (1));
+    r = r.reduced (16, 0).withTrimmedTop (10).withTrimmedBottom (14);
 
-    auto inner = r.reduced (16.0f, 10.0f);
-    auto meter = inner.removeFromLeft (34.0f);
-    inner.removeFromLeft (12.0f);
+    // Second voice: the same state, always next to its Spanish label.
+    auto top = r.removeFromTop (28);
+    teska::drawJapanese (g, info.jp, top.removeFromRight (72), 24.0f, tc::tx, Justification::centredRight);
+    teska::drawLed (g, { (float) top.getX() + 5.0f, (float) top.getCentreY() }, info.tone);
+    top.removeFromLeft (18);
+    teska::drawLabel (g, info.label, top.removeFromLeft (jmin (top.getWidth(), teska::labelWidth (info.label, true))),
+                      info.isError ? tc::red : tc::tx, Justification::centredLeft, true);
+    top.removeFromLeft (16);
+    teska::drawLabel (g, info.stats, top, tc::tx3);
 
-    const int order[] = { 4, 2, 0, 1, 3 };
-    const float bw = 4.0f, gap = 3.5f;
-    for (int i = 0; i < 5; ++i)
+    // Progress with a real number in the label, or the input meter.
+    auto bar = r.removeFromBottom (6).toFloat();
+    if (info.progress >= 0.0f)
     {
-        const float v = levels[order[i]];
-        const float h = 4.0f + v * (meter.getHeight() * 0.8f - 4.0f);
-        Rectangle<float> bar (meter.getX() + (float) i * (bw + gap), meter.getCentreY() - h * 0.5f, bw, h);
-        g.setColour (isActive ? Palette::accent.withAlpha (0.35f + 0.65f * v) : Palette::faint);
-        g.fillRoundedRectangle (bar, bw * 0.5f);
+        teska::drawSegments (g, bar, 32, roundToInt (jlimit (0.0f, 1.0f, info.progress) * 32.0f), tc::amber);
     }
-
-    if (partial.isNotEmpty())
+    else if (info.progress == Info::unknownProgress)
     {
-        const auto f = uiFont (16.0f).italicised();
-        g.setFont (f);
-        g.setColour (Palette::muted);
-        g.drawFittedText (fitTail (partial, f, inner.getWidth(), 2), inner.toNearestInt(),
-                          Justification::centredLeft, 2, 1.0f);
+        // Nothing to measure: a block of segments moves along the bar (still with reduced motion).
+        teska::drawSegments (g, bar, 32, 0, tc::amber);
+        const float t = teska::reduceMotion() ? 0.5f : 0.5f + 0.5f * std::sin ((float) tick * 0.07f);
+        const float gap = (float) teska::size::segGap, w = (bar.getWidth() - gap * 31.0f) / 32.0f;
+        g.setColour (tc::amber);
+        for (int i = 0; i < 6; ++i)
+            g.fillRect (bar.getX() + (float) (roundToInt (t * 26.0f) + i) * (w + gap), bar.getY(), w, bar.getHeight());
     }
     else
     {
-        g.setFont (uiFont (14.0f));
-        g.setColour (Palette::faint);
-        g.drawFittedText (hint, inner.toNearestInt(), Justification::centredLeft, 2);
+        teska::drawMeter (g, bar, db);
+    }
+
+    // What is being heard, or what to do next.
+    auto text = r.withTrimmedTop (2).withTrimmedBottom (8);
+    const auto f = teska::ui (14.0f);
+    g.setFont (f);
+    if (info.isPartial)
+    {
+        const bool cursorOn = teska::reduceMotion() || (tick / 16) % 2 == 0;   // ~530 ms at 30 Hz
+        const auto shown = fitTail (info.text, f, (float) text.getWidth() - 16.0f, 2);
+
+        AttributedString as;
+        as.setJustification (Justification::centredLeft);
+        as.append (shown, f, tc::tx);
+        as.append (String::charToString (0x2588), teska::mono (13.0f), cursorOn ? tc::green : Colours::transparentBlack);
+        as.draw (g, text.toFloat());
+    }
+    else
+    {
+        g.setColour (info.isError ? tc::tx : tc::tx2);
+        g.drawFittedText (info.text, text, Justification::centredLeft, 2, 1.0f);
     }
 }
 
@@ -228,7 +258,7 @@ void ModelRow::refresh()
 
 void ModelRow::resized()
 {
-    action.setBounds (getLocalBounds().removeFromRight (104).withSizeKeepingCentre (96, 32).translated (-12, 0));
+    action.setBounds (getLocalBounds().removeFromRight (104).withSizeKeepingCentre (96, teska::size::control).translated (-12, 0));
 }
 
 void ModelRow::mouseUp (const MouseEvent& e)
@@ -242,48 +272,40 @@ void ModelRow::mouseUp (const MouseEvent& e)
 
 void ModelRow::paint (Graphics& g)
 {
-    auto r = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (selected ? Palette::accent.withAlpha (0.07f) : isMouseOver() ? Palette::panel2.brighter (0.04f) : Palette::panel2);
-    g.fillRoundedRectangle (r, 10.0f);
-    g.setColour (selected ? Palette::accent.withAlpha (0.6f) : Palette::line);
-    g.drawRoundedRectangle (r, 10.0f, 1.0f);
+    teska::drawModule (g, getLocalBounds().toFloat(), isMouseOver() ? tc::elevated : tc::surface, selected ? tc::tx2 : tc::line);
 
-    // Radio
-    const Point<float> c (r.getX() + 22.0f, r.getCentreY());
-    g.setColour (selected ? Palette::accent : Palette::faint);
-    g.drawEllipse (Rectangle<float> (16.0f, 16.0f).withCentre (c), 1.5f);
+    // Radio: the LED inside means "in use".
+    const Point<float> c (22.0f, (float) getHeight() * 0.5f);
+    g.setColour (selected ? tc::tx : tc::tx3);
+    g.drawEllipse (Rectangle<float> (16.0f, 16.0f).withCentre (c), 1.0f);
     if (selected)
-        drawDot (g, c, 4.5f, Palette::accent);
+        drawDot (g, c, 3.0f, downloaded ? tc::green : tc::amber);
 
-    auto text = getLocalBounds().withTrimmedLeft (42).withTrimmedRight (downloaded ? 16 : 120).reduced (0, 10);
-    auto top = text.removeFromTop (text.getHeight() / 2);
+    auto text = getLocalBounds().withTrimmedLeft (44).withTrimmedRight (downloaded ? 16 : 120).reduced (0, 10);
+    const auto hint = model.hint + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (model.sizeMb) + " MB";
+    const auto hintFont = teska::ui (12.0f);
+    if (GlyphArrangement::getStringWidth (hintFont, hint) < (float) text.getWidth())
+        text.removeFromTop (7);   // one line: centre it
+    auto top = text.removeFromTop (20);
 
-    g.setColour (Palette::text);
-    g.setFont (uiFont (15.0f, true));
-    g.drawText (model.label, top, Justification::bottomLeft);
+    if (downloaded)
+        teska::drawLabel (g, selected ? "En uso" : "Descargado", top, selected ? tc::green : tc::tx3, Justification::centredRight, selected);
+    else if (downloading)
+        teska::drawLabel (g, "Descargando " + String (roundToInt (progress * 100.0f)) + "%", top, tc::tx, Justification::centredRight);
 
-    g.setColour (Palette::muted);
-    g.setFont (uiFont (13.0f));
+    g.setColour (tc::tx);
+    g.setFont (teska::ui (15.0f, true));
+    g.drawText (model.label, top, Justification::centredLeft);
+
     if (downloading)
     {
-        auto bar = text.withHeight (5).withY (text.getY() + 8).toFloat();
-        g.setColour (Palette::line);
-        g.fillRoundedRectangle (bar, 2.5f);
-        g.setColour (Palette::accent);
-        g.fillRoundedRectangle (bar.withWidth (jmax (5.0f, bar.getWidth() * progress)), 2.5f);
-        g.setColour (Palette::muted);
-        g.drawText (String (roundToInt (progress * 100.0f)) + "%", top, Justification::bottomRight);
+        teska::drawSegments (g, text.withHeight (6).withY (text.getY() + 8).toFloat(), 32, roundToInt (progress * 32.0f), tc::amber);
+        return;
     }
-    else
-    {
-        g.drawText (model.hint + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (model.sizeMb) + " MB",
-                    text, Justification::topLeft);
-        if (downloaded)
-        {
-            g.setColour (selected ? Palette::accent : Palette::faint);
-            g.drawText (selected ? String ("En uso") : String ("Descargado"), top, Justification::bottomRight);
-        }
-    }
+
+    g.setColour (tc::tx2);
+    g.setFont (hintFont);
+    g.drawFittedText (hint, text, Justification::topLeft, 2, 1.0f);
 }
 
 //==============================================================================
@@ -311,10 +333,10 @@ SettingsContent::SettingsContent (BarrasProcessor& p) : proc (p)
     addAndMakeVisible (recOnly);
 
     vocab.getProperties().set ("boxed", true);
-    vocab.setFont (uiFont (14.0f));
+    vocab.setFont (teska::ui (14.0f));
     vocab.setIndents (12, 0);
     vocab.setJustification (Justification::centredLeft);
-    vocab.setTextToShowWhenEmpty (tr ("Ej: Teska, maqueta, flow, barrio…"), Palette::faint);
+    vocab.setTextToShowWhenEmpty (tr ("Ej: Teska, maqueta, flow, barrio…"), tc::tx3);
     vocab.setText (proc.getVocabulary(), false);
     vocab.onTextChange = [this] { proc.setVocabulary (vocab.getText()); };
     vocab.onReturnKey = [this] { vocab.giveAwayKeyboardFocus(); };
@@ -336,20 +358,20 @@ void SettingsContent::refresh()
 void SettingsContent::resized()
 {
     auto r = getLocalBounds().reduced (pad, 0);
-    r.removeFromTop (20);
+    r.removeFromTop (12);
 
     r.removeFromTop (28);  // "Modelo de voz"
     yModels = r.getY() - 28;
     for (auto* row : rows)
     {
-        row->setBounds (r.removeFromTop (62));
+        row->setBounds (r.removeFromTop (70));
         r.removeFromTop (8);
     }
 
     r.removeFromTop (14);
     yLang = r.getY();
     r.removeFromTop (28);
-    auto langRow = r.removeFromTop (36);
+    auto langRow = r.removeFromTop (teska::size::control);
     const int w = jmin (120, (langRow.getWidth() - 16) / 3);
     for (auto* b : { &langEs, &langEn, &langAuto })
     {
@@ -363,28 +385,26 @@ void SettingsContent::resized()
     r.removeFromTop (16);
     yVocab = r.getY();
     r.removeFromTop (46);
-    vocab.setBounds (r.removeFromTop (38));
+    vocab.setBounds (r.removeFromTop (36));
 
     r.removeFromTop (16);
     yInfo = r.getY();
     r.removeFromTop (36);
-    done.setBounds (r.removeFromTop (40).removeFromLeft (120));
+    done.setBounds (r.removeFromTop (36).removeFromLeft (120));
 }
 
 void SettingsContent::paint (Graphics& g)
 {
-    g.fillAll (Palette::bg);
+    g.fillAll (tc::base);
     const int w = getWidth() - pad * 2;
 
     auto section = [&] (int y, const String& title, const String& sub)
     {
-        g.setColour (Palette::text);
-        g.setFont (uiFont (13.0f, true));
-        g.drawText (title.toUpperCase(), pad, y, w, 20, Justification::centredLeft);
+        teska::drawLabel (g, title, { pad, y, w, 20 }, tc::tx, Justification::centredLeft, true);
         if (sub.isNotEmpty())
         {
-            g.setColour (Palette::muted);
-            g.setFont (uiFont (13.0f));
+            g.setColour (tc::tx2);
+            g.setFont (teska::ui (13.0f));
             g.drawText (sub, pad, y + 20, w, 20, Justification::centredLeft);
         }
     };
@@ -393,15 +413,15 @@ void SettingsContent::paint (Graphics& g)
     section (yLang, "Idioma", {});
     section (yVocab, "Vocabulario", tr ("Palabras o nombres que usás seguido, separados por coma."));
 
-    g.setFont (uiFont (13.0f));
+    g.setFont (teska::ui (13.0f));
     if (message.isNotEmpty())
     {
-        g.setColour (Palette::rec);
-        g.drawFittedText (message, pad, yInfo, w, 32, Justification::centredLeft, 2);
+        g.setColour (tc::red);
+        g.drawFittedText ("Error: " + message, pad, yInfo, w, 32, Justification::centredLeft, 2);
     }
     else
     {
-        g.setColour (Palette::faint);
+        g.setColour (tc::tx3);
         g.drawFittedText (tr ("Todo corre en tu PC: tu voz no se sube a ningún lado. El modelo se descarga una sola vez."),
                           pad, yInfo, w, 32, Justification::centredLeft, 2);
     }
@@ -453,9 +473,10 @@ BarrasEditor::BarrasEditor (BarrasProcessor& p)
     lyrics.setPopupMenuEnabled (true);
     lyrics.setIndents (6, 14);
     lyrics.setLineSpacing (1.3f);
-    lyrics.setFont (uiFont (proc.getFontSize()));
-    lyrics.setTextToShowWhenEmpty (tr ("Tirá unas barras…\nLo que digas aparece acá, y lo podés editar cuando quieras."),
-                                   Palette::faint);
+    lyrics.setFont (teska::lyricFont (proc.getFontSize()));
+    lyrics.setColour (TextEditor::textColourId, teska::product::barras);
+    lyrics.setTextToShowWhenEmpty (tr ("Tirá unas barras… o escribí la letra acá."),
+                                   tc::tx3);
     lyrics.setText (proc.getLyrics(), false);
     lyrics.onTextChange = [this] { proc.setLyrics (lyrics.getText()); statsDirty = true; };
     addChildComponent (lyrics);
@@ -471,7 +492,7 @@ BarrasEditor::BarrasEditor (BarrasProcessor& p)
         addAndMakeVisible (*b);
     }
     viewText.setTooltip ("La letra como texto, para editarla");
-    viewBars.setTooltip (tr ("Compás de cada línea, rimas en colores y sílabas (doble clic en una línea para editarla)"));
+    viewBars.setTooltip (tr ("Compás de cada línea, rimas en colores, sílabas y letra de rima (doble clic en una línea para editarla)"));
     viewText.onClick = [this] { if (viewText.getToggleState()) setView (false); };
     viewBars.onClick = [this] { if (viewBars.getToggleState()) setView (true); };
 
@@ -555,33 +576,20 @@ BarrasEditor::~BarrasEditor()
 
 void BarrasEditor::paint (Graphics& g)
 {
-    g.fillAll (Palette::bg);
+    g.fillAll (tc::base);
 
-    // Wordmark: "barras." with a mint dot.
-    auto head = getLocalBounds().removeFromTop (headerH).reduced (pad, 0);
-    const auto f = uiFont (26.0f, true);
-    g.setFont (f);
-    g.setColour (Palette::text);
-    const String word ("barras");
-    g.drawText (word, head, Justification::centredLeft);
-    const float ww = GlyphArrangement::getStringWidth (f, word);
-    drawDot (g, { (float) head.getX() + ww + 5.0f, (float) head.getCentreY() + 7.0f }, 3.5f, Palette::accent);
-
-    // Small credit next to the wordmark, on the same baseline.
-    g.setFont (uiFont (12.0f));
-    g.setColour (Palette::faint);
-    g.drawText ("by teskadev", head.withTrimmedLeft ((int) ww + 16).withTrimmedTop (6), Justification::centredLeft, false);
-
-    g.setColour (Palette::line);
-    g.fillRect (0, headerH - 1, getWidth(), 1);
-    g.fillRect (0, getHeight() - footerH, getWidth(), 1);
+    auto r = getLocalBounds();
+    teska::drawPlate (g, r.removeFromTop (plateH), "barras.", teska::jp::barras,
+                      tr ("PLUG // 02 · v") + JucePlugin_VersionString + tr (" · ") + teska::upper (plateState), plateRed ? tc::red : tc::amber);
+    teska::drawFoot (g, r.removeFromBottom (footH));
 
     if (! settingsView.isVisible())
     {
-        g.setColour (Palette::muted);
-        g.setFont (uiFont (13.0f));
-        auto foot = getLocalBounds().removeFromBottom (footerH).reduced (pad, 0);
-        g.drawText (stats, foot.withRight (fontDown.getX() - 8), Justification::centredLeft, true);
+        // The screen: the only place where the product's own colour lives.
+        g.setColour (tc::lineHi);
+        g.fillRoundedRectangle (screenArea.toFloat(), 2.0f);
+        g.setColour (tc::inset);
+        g.fillRect (screenArea.reduced (1));
     }
 }
 
@@ -591,79 +599,188 @@ void BarrasEditor::resized()
     proc.editorHeight = getHeight();
 
     auto r = getLocalBounds();
+    r.removeFromTop (plateH);
+    r.removeFromBottom (footH);
 
-    auto header = r.removeFromTop (headerH).reduced (pad, 14);
-    settingsBtn.setBounds (header.removeFromRight (36));
-    header.removeFromRight (10);
+    auto header = r.removeFromTop (barH).reduced (pad, (barH - teska::size::control) / 2);
+    settingsBtn.setBounds (header.removeFromRight (teska::size::control + 4));
+    header.removeFromRight (8);
     listenBtn.setBounds (header.removeFromRight (172));
-    header.removeFromRight (12);
-    viewBars.setBounds (header.removeFromRight (66).reduced (0, 3));
-    viewText.setBounds (header.removeFromRight (62).reduced (0, 3));
+    viewText.setBounds (header.removeFromLeft (76));
+    header.removeFromLeft (4);
+    viewBars.setBounds (header.removeFromLeft (76));
 
-    auto footer = r.removeFromBottom (footerH).reduced (pad, 11);
-    clearBtn.setBounds (footer.removeFromRight (78));
-    footer.removeFromRight (6);
-    exportBtn.setBounds (footer.removeFromRight (92));
-    footer.removeFromRight (6);
-    copyBtn.setBounds (footer.removeFromRight (74));
-    footer.removeFromRight (6);
-    midiBtn.setBounds (footer.removeFromRight (62));
-    footer.removeFromRight (14);
-    fontUp.setBounds (footer.removeFromRight (36));
-    footer.removeFromRight (4);
-    fontDown.setBounds (footer.removeFromRight (36));
-
-    live.setBounds (r.removeFromBottom (liveH).reduced (pad, 8));
-    lyrics.setBounds (r.reduced (pad - 6, 6));
-    barsView.setBounds (r.reduced (pad - 12, 6));
-
-    settingsView.setBounds (getLocalBounds().withTrimmedTop (headerH));
+    settingsView.setBounds (r);
     settings.setSize (settingsView.getWidth() - (settingsView.getHeight() < SettingsContent::preferredHeight ? 10 : 0),
                       jmax (SettingsContent::preferredHeight, settingsView.getHeight()));
+
+    auto footer = r.removeFromBottom (barH).reduced (pad, (barH - teska::size::control) / 2);
+    fontDown.setBounds (footer.removeFromLeft (40));
+    footer.removeFromLeft (4);
+    fontUp.setBounds (footer.removeFromLeft (40));
+    clearBtn.setBounds (footer.removeFromRight (84));
+    footer.removeFromRight (8);
+    exportBtn.setBounds (footer.removeFromRight (96));
+    footer.removeFromRight (8);
+    copyBtn.setBounds (footer.removeFromRight (88));
+    footer.removeFromRight (8);
+    midiBtn.setBounds (footer.removeFromRight (64));
+
+    screenArea = r.reduced (pad, 0);
+    auto screen = screenArea.reduced (1);
+    live.setBounds (screen.removeFromBottom (liveH));
+    lyrics.setBounds (screen.reduced (8, 2));
+    barsView.setBounds (screen.reduced (2, 2));
 }
 
 //==============================================================================
+EditorStatus BarrasEditor::readStatus() const
+{
+    using Mode = ListenButton::Mode;
+    EditorStatus s;
+
+    const auto st = proc.transcriber.getState();
+    if (st == Transcriber::State::Loading)                  s.mode = Mode::Loading;
+    else if (st == Transcriber::State::Error)               s.mode = Mode::Error;
+    else if (st != Transcriber::State::Ready)               s.mode = Mode::NoModel;
+    else if (! proc.isListening())                          s.mode = Mode::Paused;
+    else if (proc.isRecOnly() && ! proc.isHostRecording())  s.mode = Mode::WaitingRec;
+    else                                                    s.mode = Mode::Listening;
+
+    s.busy = proc.transcriber.isBusy();
+    s.downloading = proc.models.isDownloading();
+    s.progress = proc.models.getProgress();
+    s.hostRecording = proc.isHostRecording();
+    s.lastFinalSeconds = proc.transcriber.getLastFinalSeconds();
+    if (s.mode == Mode::Listening)
+    {
+        s.level = proc.getInputLevel();
+        s.partial = proc.transcriber.getPartial();
+    }
+    if (s.mode == Mode::Error)
+        s.error = proc.transcriber.getError();
+    return s;
+}
+
+// The state on the screen: label, second voice, hint.
+LiveStrip::Info BarrasEditor::describe (const EditorStatus& s, double now) const
+{
+    using Mode = ListenButton::Mode;
+    LiveStrip::Info i;
+    i.stats = stats;
+    i.active = s.mode == Mode::Listening;
+
+    switch (s.mode)
+    {
+        case Mode::Listening:
+            if (s.busy || s.partial.isNotEmpty())
+            {
+                i.label = "Analizando"; i.jp = teska::jp::analisis; i.tone = tc::amber;
+                i.text = tr ("Escribiendo…");
+            }
+            else
+            {
+                const bool written = stats.isNotEmpty();
+                i.label = written ? "Listo" : "En espera";
+                i.jp = written ? teska::jp::listo : teska::jp::espera;
+                i.tone = tc::green;
+                i.text = tr ("Escuchando… lo que digas aparece arriba.");
+
+                // A heavy model on this PC: say so instead of letting the lyrics lag silently.
+                if (s.lastFinalSeconds > 4.0f)
+                {
+                    i.label = "Aviso"; i.jp = teska::jp::aviso; i.tone = tc::amber;
+                    i.text = tr ("Este modelo tarda ") + String (roundToInt (s.lastFinalSeconds))
+                             + tr (" s por frase en tu PC. Para ver la letra en vivo, usá Equilibrado.");
+                }
+            }
+            if (s.hostRecording)
+            {
+                i.label = "Grabando"; i.jp = teska::jp::grabacion; i.tone = tc::red;
+            }
+            if (s.partial.isNotEmpty())
+            {
+                i.text = s.partial;
+                i.isPartial = true;
+            }
+            break;
+        case Mode::WaitingRec:
+            i.label = "En espera"; i.tone = tc::tx3;
+            i.text = tr ("Se activa cuando el DAW empieza a grabar.");
+            break;
+        case Mode::Paused:
+            i.label = "En pausa"; i.tone = tc::tx3;
+            i.text = tr ("No estoy escuchando. Tocá «En pausa» para seguir.");
+            break;
+        case Mode::Loading:
+            i.label = "En espera"; i.tone = tc::amber;
+            i.text = tr ("Cargando el modelo de voz…");
+            i.progress = LiveStrip::Info::unknownProgress;
+            break;
+        case Mode::NoModel:
+            i.tone = tc::amber;
+            if (s.downloading)
+            {
+                i.label = "Descargando " + String (roundToInt (s.progress * 100.0f)) + "%";
+                i.jp = teska::jp::obtener;
+                i.text = tr ("Descargando el modelo… Se hace una sola vez.");
+                i.progress = s.progress;
+            }
+            else
+            {
+                i.label = "En espera";
+                i.text = tr ("Abrí los ajustes y descargá un modelo de voz para empezar.");
+            }
+            break;
+        case Mode::Error:
+            i.label = "Error"; i.jp = teska::jp::error; i.tone = tc::red; i.isError = true;
+            i.text = s.error + tr (" O tocá «Error de modelo» y elegí otro.");
+            break;
+    }
+
+    if (midiHintUntilMs > now && ! i.isPartial)
+        i.text = midiHint;
+    return i;
+}
+
 void BarrasEditor::timerCallback()
 {
     const double now = nowMs();
-    const auto st = proc.transcriber.getState();
-    const bool modelReady = st == Transcriber::State::Ready;
-
     using Mode = ListenButton::Mode;
-    Mode mode;
-    if (st == Transcriber::State::Loading)                  mode = Mode::Loading;
-    else if (st == Transcriber::State::Error)               mode = Mode::Error;
-    else if (! modelReady)                                  mode = Mode::NoModel;
-    else if (! proc.isListening())                          mode = Mode::Paused;
-    else if (proc.isRecOnly() && ! proc.isHostRecording())  mode = Mode::WaitingRec;
-    else                                                    mode = Mode::Listening;
 
-    listenBtn.setMode (mode, (float) std::fmod (now / 1400.0, 1.0));
+    auto status = readStatus();
+    if (demoStatus)
+        demoStatus (status);
 
-    const bool active = mode == ListenButton::Mode::Listening;
-    String hint;
-    switch (mode)
+    listenBtn.setMode (status.mode, (float) std::fmod (now / 1400.0, 1.0));
+
+    const auto info = describe (status, now);
+    live.update (status.level, info);
+
+    // Plate: the LED is red while the DAW records what is being transcribed, or on error.
+    const bool recording = status.mode == Mode::Listening && status.hostRecording;
+    const bool failed = status.mode == Mode::Error;
+    const String plate = recording ? "Rec" : failed ? "Error" : "Beta";
+    if (plate != plateState)
     {
-        case ListenButton::Mode::Listening:
-            hint = proc.transcriber.isBusy() ? tr ("Escribiendo…") : tr ("Escuchando… lo que digas aparece arriba.");
-            break;
-        case ListenButton::Mode::WaitingRec: hint = tr ("Se activa cuando el DAW empieza a grabar."); break;
-        case ListenButton::Mode::Paused:     hint = tr ("En pausa. Tocá «En pausa» para seguir."); break;
-        case ListenButton::Mode::Loading:    hint = tr ("Cargando el modelo de voz…"); break;
-        case ListenButton::Mode::NoModel:
-            hint = proc.models.isDownloading()
-                       ? tr ("Descargando el modelo… ") + String (roundToInt (proc.models.getProgress() * 100.0f)) + "%"
-                       : tr ("Abrí los ajustes y descargá un modelo de voz para empezar.");
-            break;
-        case ListenButton::Mode::Error:      hint = proc.transcriber.getError(); break;
+        plateState = plate;
+        plateRed = recording || failed;
+        repaint (0, 0, getWidth(), plateH);
     }
-    // A heavy model on this PC: say so instead of letting the lyrics lag silently.
-    const float lastFinal = proc.transcriber.getLastFinalSeconds();
-    if (mode == ListenButton::Mode::Listening && ! proc.transcriber.isBusy() && lastFinal > 4.0f)
-        hint = tr ("Este modelo tarda ") + String (roundToInt (lastFinal)) + tr (" s por frase en tu PC. Para ver la letra en vivo, usá Equilibrado.");
-    if (midiHintUntilMs > now)
-        hint = midiHint;
-    live.update (active ? proc.getInputLevel() : 0.0f, active ? proc.transcriber.getPartial() : String(), hint, active);
+
+    // Empty screen: the title says what is going on; the strip below, what to do.
+    if (failed)
+        barsView.setEmptyState (tr ("No abrió el modelo"), {});
+    else if (status.mode == Mode::Loading)
+        barsView.setEmptyState (tr ("Cargando el modelo"), tr ("Cuando termine, tirá unas barras."));
+    else if (status.mode == Mode::NoModel && status.downloading)
+        barsView.setEmptyState (tr ("Bajando el modelo"), tr ("Cuando termine, tirá unas barras."));
+    else if (status.mode == Mode::NoModel)
+        barsView.setEmptyState (tr ("Elegí un modelo"), {});
+    else
+        barsView.setEmptyState (tr ("Tirá unas barras"),
+                                tr ("Acá caen con el compás donde arrancan, las sílabas y las rimas en colores. "
+                                    "Para ver los compases, rapeá con el transporte del DAW andando."));
 
     if (settingsView.isVisible())
         settings.refresh();
@@ -675,7 +792,7 @@ void BarrasEditor::timerCallback()
     if (fadePending && now > fadeAtMs)
     {
         fadePending = false;
-        lyrics.applyColourToAllText (Palette::text, true);
+        lyrics.applyColourToAllText (teska::product::barras, true);
     }
 
     if (copyResetMs > 0.0 && now > copyResetMs)
@@ -706,11 +823,11 @@ void BarrasEditor::appendPiece (const String& piece)
     const auto sel = lyrics.getHighlightedRegion();
     const bool follow = ! lyrics.hasKeyboardFocus (true) || (caret >= total && sel.isEmpty());
 
-    // New lines show up in mint for a moment, then settle to white.
-    lyrics.setColour (TextEditor::textColourId, Palette::accent);
+    // Text view: new lines show up in white for a moment, then settle to bone.
+    lyrics.setColour (TextEditor::textColourId, tc::tx);
     lyrics.moveCaretToEnd();
     lyrics.insertTextAtCaret (piece);
-    lyrics.setColour (TextEditor::textColourId, Palette::text);
+    lyrics.setColour (TextEditor::textColourId, teska::product::barras);
 
     if (! follow)
     {
@@ -721,12 +838,22 @@ void BarrasEditor::appendPiece (const String& piece)
     fadePending = true;
     fadeAtMs = nowMs() + 2500.0;
     statsDirty = true;
+
+    // Barras view: the words fall into place. With reduced motion they just appear.
+    if (barsView.isVisible() && ! teska::reduceMotion())
+    {
+        int newLines = 0;
+        for (auto& l : StringArray::fromLines (piece))
+            if (l.trim().isNotEmpty())
+                ++newLines;
+        barsView.dropLast (newLines);
+    }
 }
 
 void BarrasEditor::setFontSize (float s)
 {
     proc.setFontSize (s);
-    lyrics.applyFontToAllText (uiFont (proc.getFontSize()), true);
+    lyrics.applyFontToAllText (teska::lyricFont (proc.getFontSize()), true);
     barsView.setFontSize (proc.getFontSize());
 }
 
@@ -761,11 +888,7 @@ void BarrasEditor::updateStats()
     const auto s = words == 0 ? String()
                               : String (words) + (words == 1 ? " palabra" : " palabras")
                                 + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + String (lines) + (lines == 1 ? tr (" línea") : tr (" líneas"));
-    if (s != stats)
-    {
-        stats = s;
-        repaint (0, getHeight() - footerH, getWidth(), footerH);
-    }
+    stats = s;   // shown in the strip on the next tick
 }
 
 void BarrasEditor::setView (bool bars)

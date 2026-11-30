@@ -31,16 +31,35 @@ private:
     void paintButton (juce::Graphics&, bool over, bool down) override;
 };
 
-// Strip under the lyrics: input meter + what is being heard right now.
+// Bottom of the screen: state of the plugin (Spanish + second voice), what is being heard right
+// now, and the input meter or the progress.
 class LiveStrip : public juce::Component
 {
 public:
-    void update (float level, const juce::String& partialText, const juce::String& hintText, bool active);
+    struct Info
+    {
+        juce::String label, stats, text;
+        const char* jp = teska::jp::espera;
+        juce::Colour tone = teska::color::tx;
+        bool isPartial = false, isError = false, active = false;
+        float progress = noProgress;        // 0..1, or one of these
+        static constexpr float noProgress = -1.0f, unknownProgress = -2.0f;
+    };
+    void update (float level, const Info&);
 private:
     void paint (juce::Graphics&) override;
-    float levels[5] {};
-    juce::String partial, hint;
-    bool isActive = false;
+    Info info;
+    float db = -60.0f;
+    int tick = 0;
+};
+
+// What the window shows, read from the processor every tick.
+struct EditorStatus
+{
+    ListenButton::Mode mode = ListenButton::Mode::Loading;
+    bool busy = false, downloading = false, hostRecording = false;
+    float level = 0.0f, progress = 0.0f, lastFinalSeconds = 0.0f;
+    juce::String partial, error;
 };
 
 // Drag it onto a MIDI track: one note per word, at the beat where it was rapped.
@@ -79,7 +98,7 @@ public:
     void refresh();
     void setMessage (const juce::String& m) { message = m; repaint(); }
     std::function<void()> onDone;
-    static constexpr int preferredHeight = 640;
+    static constexpr int preferredHeight = 676;
 private:
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -105,8 +124,15 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    // Used by tests/ui_snapshot.cpp to show every state without a DAW, a model or a microphone.
+    std::function<void (EditorStatus&)> demoStatus;
+    void demoDrop (int lines) { barsView.dropLast (lines); }
+    void demoSettings (bool show) { showSettings (show); }
+
 private:
     void timerCallback() override;
+    EditorStatus readStatus() const;
+    LiveStrip::Info describe (const EditorStatus&, double now) const;
     void appendPiece (const juce::String& piece);
     void setFontSize (float s);
     void showSettings (bool show);
@@ -135,6 +161,9 @@ private:
 
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String stats;
+    juce::Rectangle<int> screenArea;
+    juce::String plateState { "Beta" };
+    bool plateRed = false;
     bool statsDirty = true, fadePending = false;
     double fadeAtMs = 0.0, copyResetMs = 0.0, clearArmedUntilMs = 0.0, midiHintUntilMs = 0.0;
     juce::String midiHint;

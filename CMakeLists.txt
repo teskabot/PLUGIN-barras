@@ -46,6 +46,15 @@ FetchContent_Declare(whisper
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(whisper)
 
+# --- Fonts (OFL, see Fonts/OFL-*.txt) -----------------------------------------
+juce_add_binary_data(Barras_Fonts SOURCES
+    Fonts/Archivo-ExtraBold.ttf
+    Fonts/Geist-Regular.ttf
+    Fonts/Geist-SemiBold.ttf
+    Fonts/JetBrainsMono-Medium.ttf
+    Fonts/JetBrainsMono-Bold.ttf)
+set_target_properties(Barras_Fonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # --- Plugin ------------------------------------------------------------------
 set(BARRAS_FORMATS VST3 Standalone)
 if(APPLE)
@@ -66,6 +75,7 @@ juce_add_plugin(Barras
     NEEDS_MIDI_OUTPUT           FALSE
     IS_MIDI_EFFECT              FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    ICON_BIG                    "${CMAKE_CURRENT_SOURCE_DIR}/installer/icon/icon.png"
     COPY_PLUGIN_AFTER_BUILD     FALSE
     VST3_CATEGORIES             Fx Analyzer
     AU_MAIN_TYPE                kAudioUnitType_Effect)
@@ -93,6 +103,7 @@ target_compile_definitions(Barras PUBLIC
 
 target_link_libraries(Barras
     PRIVATE
+        Barras_Fonts
         whisper
         juce::juce_audio_utils
     PUBLIC
@@ -118,8 +129,8 @@ if(BARRAS_BUILD_TESTS)
         Source/BarrasLookAndFeel.cpp)
     target_include_directories(barras_uisnap PRIVATE Source)
     target_compile_options(barras_uisnap PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
-    target_compile_definitions(barras_uisnap PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="BARRAS" JUCE_MODAL_LOOPS_PERMITTED=1)
-    target_link_libraries(barras_uisnap PRIVATE whisper juce::juce_audio_utils juce::juce_recommended_config_flags)
+    target_compile_definitions(barras_uisnap PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Name="BARRAS" JucePlugin_VersionString="${PROJECT_VERSION}" JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(barras_uisnap PRIVATE Barras_Fonts whisper juce::juce_audio_utils juce::juce_recommended_config_flags)
 
     # Word-timestamp probe (tests/timing): accuracy of whisper's per-word onsets.
     juce_add_console_app(barras_tsprobe PRODUCT_NAME "barras_tsprobe")
