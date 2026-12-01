@@ -89,13 +89,14 @@ jobs:
       - name: Transcribir una voz
         run: |
           set -o pipefail
-          curl -fsSL -o modelo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+          # el nombre importa: Transcriber elige los ajustes del modelo según el archivo
+          curl -fsSL -o ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
           voz="$(say -v '?' | grep -E 'es_(MX|ES|AR)' | head -1 | sed -E 's/ +es_.*//')"
           echo "voz: ${voz:?no hay voz en español}"
           say -v "$voz" -o voz.aiff "Llego tarde al beat pero nunca a la cita, con la letra en la mano y la mente bendita."
           afconvert -f WAVE -d LEI16@48000 -c 1 voz.aiff voz.wav
           python3 -c 'import wave; r=wave.open("voz.wav"); d=r.readframes(r.getnframes()); w=wave.open("toma.wav","wb"); w.setparams(r.getparams()); w.writeframes(d+bytes(2*48000*20)); w.close()'
-          pruebas/${{ matrix.arch }}/barras_harness "$PWD/toma.wav" "$PWD/modelo.bin" es | tee salida.txt
+          pruebas/${{ matrix.arch }}/barras_harness "$PWD/toma.wav" "$PWD/ggml-base.bin" es | tee salida.txt
           grep 'LINEA:' salida.txt | grep -iE 'cita|letra|mano|mente'
       - uses: actions/upload-artifact@v7
         if: always()
