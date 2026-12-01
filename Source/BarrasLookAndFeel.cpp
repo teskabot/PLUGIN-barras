@@ -375,7 +375,7 @@ namespace
     }
 }
 
-juce::Rectangle<int> BarrasLookAndFeel::getTooltipBounds (const String& tip, Point<int> pos, juce::Rectangle<int> parentArea)
+juce::Rectangle<int> BarrasLookAndFeel::getTooltipBounds (const String& tip, juce::Point<int> pos, juce::Rectangle<int> parentArea)
 {
     const auto l = tooltipLayout (tip);
     const int w = (int) std::ceil (l.getWidth()) + 20, h = (int) std::ceil (l.getHeight()) + 14;

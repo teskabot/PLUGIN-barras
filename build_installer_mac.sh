@@ -20,9 +20,10 @@ build() { # arquitectura, opciones de CPU...
     local arch="$1"; shift
     echo "== BARRAS $VERSION ($arch)"
     # La transcripción corre en CPU (use_gpu = false): Metal quedaría compilado sin usarse.
+    # El BLAS de Accelerate que usa ggml pide macOS 13.3: en uno anterior colgaría el DAW.
     cmake -S . -B "build/mac-$arch" "${GEN[@]}" -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
-        -DBARRAS_NATIVE=OFF -DGGML_METAL=OFF "$@"
+        -DBARRAS_NATIVE=OFF -DGGML_METAL=OFF -DGGML_BLAS=OFF "$@"
     cmake --build "build/mac-$arch" --parallel --target Barras_AU Barras_VST3
 }
 # M1 en adelante / Intel Haswell (2013) en adelante
