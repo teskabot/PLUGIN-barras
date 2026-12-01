@@ -1,0 +1,39 @@
+barras. - transcripcion en vivo de tus barras
+TESKADEV // VALENTIN ALSINA
+=============================================
+
+Ultimo paso, en Ableton Live (una sola vez)
+-------------------------------------------
+1. Abri Ableton Live.
+2. Settings > Plug-Ins:
+   - Activa "Use Audio Units v2" y/o "Use VST3 Plug-In System Folders".
+   - Toca "Rescan".
+3. Arrastra BARRAS (Plug-Ins > Audio Units o VST3 > teskadev) al canal de
+   la voz. Tiene que estar armado y con el monitoreo en "In" o "Auto".
+4. La primera vez se abren los Ajustes: elegi un modelo de voz y toca
+   "Descargar" (una sola vez, hace falta internet):
+   - Rapido       148 MB  para Macs justas
+   - Equilibrado  488 MB  el recomendado
+   - Preciso      574 MB  mejor calidad, usa mas procesador
+
+En otros DAW es igual: cargalo como efecto en la pista de la voz.
+
+Como se usa
+-----------
+- Rapea. Abajo ves en gris lo que esta escuchando; cuando haces una pausa,
+  la frase se escribe en la letra.
+- Arriba: "Escuchando" / "En pausa" (tocalo para pausar o seguir).
+- Edita el texto directo. La letra se guarda dentro del proyecto.
+
+Notas
+-----
+- macOS 11 o mas nuevo. Apple Silicon, o Intel de 2013 en adelante (AVX2).
+- Todo corre en tu Mac: tu voz no se sube a ningun lado.
+- Si tarda mucho en escribir, proba el modelo "Rapido".
+- El instalador no esta firmado por Apple. Si macOS lo bloquea: Ajustes del
+  Sistema > Privacidad y seguridad > "Abrir igualmente".
+- Para desinstalar, borra:
+    /Library/Audio/Plug-Ins/Components/Barras.component
+    /Library/Audio/Plug-Ins/VST3/Barras.vst3
+    /Library/Application Support/Barras
+    ~/Library/Barras   (los modelos de voz)

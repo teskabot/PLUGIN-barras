@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No se usa a mano: build_installer_mac.sh reemplaza @VERSION@ y llama a productbuild. -->
+<installer-gui-script minSpecVersion="2">
+    <title>BARRAS</title>
+    <welcome file="welcome.txt"/>
+    <readme file="LEEME.txt"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <allowed-os-versions><os-version min="11.0"/></allowed-os-versions>
+    <choices-outline><line choice="default"/></choices-outline>
+    <choice id="default" title="BARRAS"><pkg-ref id="com.teskadev.barras.pkg"/></choice>
+    <pkg-ref id="com.teskadev.barras.pkg" version="@VERSION@">Barras.pkg</pkg-ref>
+</installer-gui-script>

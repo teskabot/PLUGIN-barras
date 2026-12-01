@@ -1,0 +1,105 @@
+# Instalador de macOS (.pkg y .dmg universales: Intel + Apple Silicon).
+# Corre al subir la rama mac-instalador, con una etiqueta v* o a mano.
+# El resultado queda en Actions > la corrida > Artifacts. No publica nada.
+name: Instalador macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac-instalador]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  armar:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Herramientas
+        run: |
+          command -v ninja || brew install ninja
+          arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
+      - name: Compilar y armar el instalador
+        run: bash build_installer_mac.sh
+      - name: Compilar las pruebas
+        run: |
+          mkdir pruebas
+          for a in arm64 x86_64; do
+            cmake -B build/mac-$a -DBARRAS_BUILD_TESTS=ON >/dev/null
+            cmake --build build/mac-$a --parallel --target barras_harness barras_rhymetest barras_uisnap
+            mkdir pruebas/$a
+            for t in barras_harness barras_rhymetest barras_uisnap; do
+              cp "$(find build/mac-$a -type f -name $t -perm +111 | head -1)" pruebas/$a/
+            done
+          done
+          tar czf pruebas.tgz pruebas
+      - uses: actions/upload-artifact@v7
+        with:
+          name: barras-macos
+          path: dist/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pruebas
+          path: pruebas.tgz
+          retention-days: 3
+
+  probar:
+    needs: armar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: barras-macos, path: dist }
+      - uses: actions/download-artifact@v8
+        with: { name: pruebas }
+      - name: Instalar y validar
+        run: |
+          set -o pipefail
+          tar xzf pruebas.tgz
+          [ "$(uname -m)" = "${{ matrix.arch }}" ]
+          sudo installer -pkg dist/*.pkg -target /
+          for b in /Library/Audio/Plug-Ins/Components/Barras.component /Library/Audio/Plug-Ins/VST3/Barras.vst3; do
+            codesign --verify --strict --verbose=2 "$b"
+            lipo "$b/Contents/MacOS/Barras" -verify_arch arm64 x86_64
+          done
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -v aufx Brs1 Tskd | tail -15
+          curl -fsSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pv.zip
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --timeout-ms 120000 --validate /Library/Audio/Plug-Ins/VST3/Barras.vst3 | tail -8
+      - name: Rimas e interfaz
+        run: |
+          pruebas/${{ matrix.arch }}/barras_rhymetest
+          pruebas/${{ matrix.arch }}/barras_uisnap "$PWD/capturas"
+      - name: Transcribir una voz
+        run: |
+          set -o pipefail
+          curl -fsSL -o modelo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+          voz="$(say -v '?' | grep -E 'es_(MX|ES|AR)' | head -1 | sed -E 's/ +es_.*//')"
+          echo "voz: ${voz:?no hay voz en español}"
+          say -v "$voz" -o voz.aiff "Llego tarde al beat pero nunca a la cita, con la letra en la mano y la mente bendita."
+          afconvert -f WAVE -d LEI16@48000 -c 1 voz.aiff voz.wav
+          python3 -c 'import wave; r=wave.open("voz.wav"); d=r.readframes(r.getnframes()); w=wave.open("toma.wav","wb"); w.setparams(r.getparams()); w.writeframes(d+bytes(2*48000*20)); w.close()'
+          pruebas/${{ matrix.arch }}/barras_harness "$PWD/toma.wav" "$PWD/modelo.bin" es | tee salida.txt
+          grep 'LINEA:' salida.txt | grep -iE 'cita|letra|mano|mente'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: capturas-${{ matrix.arch }}
+          path: capturas/*.png
+          if-no-files-found: warn

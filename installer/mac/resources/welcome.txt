@@ -1,0 +1,5 @@
+Esto va a instalar BARRAS: un plugin (Audio Unit y VST3) que transcribe en vivo lo que rapeás o cantás, para tener la letra lista para editar.
+
+Todo corre en tu Mac: tu voz no se sube a ningún lado.
+
+Cerrá Ableton Live (o tu DAW) antes de seguir.
